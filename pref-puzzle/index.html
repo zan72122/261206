@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#4aa80c">
+<meta name="format-detection" content="telephone=no">
+<title>都道府県パズル</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234aa80c'/%3E%3Cpath d='M44 10l6 8-4 6 3 9-8 4-4 9-9 2-6 8-8-3 4-8 9-4 3-9 7-5 2-10z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f2f2f2;
+    overscroll-behavior: none;
+  }
+  * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #stage {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    overflow: hidden;
+    touch-action: none;
+  }
+  #stage canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+  }
+  #map {
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+  #fx {
+    pointer-events: none;
+  }
+  #safe-probe {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    width: 0;
+    height: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="stage" aria-hidden="true">
+  <canvas id="map"></canvas>
+  <canvas id="tray"></canvas>
+  <canvas id="fx"></canvas>
+</div>
+<div id="safe-probe"></div>
+<script src="data/prefectures_simplified.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
