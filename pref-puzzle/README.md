@@ -24,6 +24,9 @@
 | `tools/e2e-voice.cjs` | 音声の E2E テスト（場面ごとの再生、1本ずつ鳴ること、ON/OFF、iPad Safari の再生制限の再現、読み込み失敗） |
 | `tools/e2e-hook.cjs` | 音フックの E2E テスト（タップで鳴る、ドラッグでは鳴らない、はめても鳴らない、OFF で止まる、全47県、タップでは難易度の介助を始めない、クレジットの表示） |
 | `tools/e2e-level.cjs` | 難易度の E2E テスト（L1・中間・L99 での各易化の効き方を画素で確認、保存とレベルアップ、選択表と確認） |
+| `hint_icons/` | ヒントアイコン SVG 47枚（`icon_{県コード2桁}.svg`、64×64 の viewBox・背景透明）と、全アイコンを 48×48px で並べた確認用コンタクトシート（`contact_sheet.html` と PNG） |
+| `tools/build-hint-icons.mjs` | ヒントアイコン 47枚とコンタクトシート HTML の生成元（題材・形・色はここで直してから作り直す: `node tools/build-hint-icons.mjs`） |
+| `tools/hint-icons-sheet.cjs` | コンタクトシート HTML を PNG（等倍と2倍）に書き出す（Playwright） |
 
 ## 検証
 
