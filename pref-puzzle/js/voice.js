@@ -5,6 +5,7 @@
  *   はまったとき PrefVoice.placed(県コード)   … その県の placed
  *   間違えたとき PrefVoice.miss()             … 励まし5本からランダム（同じものは2回続けない）
  *   完成したとき PrefVoice.complete()         … 完成2本からランダム
+ *   タップしたとき PrefVoice.hook(県コード)    … その県の音フック hooks/hook_{県コード2桁}.mp3（BRIEF4）
  *
  * - 鳴らすのは常に1本だけ。共有の <audio> 1個を使い回し、新しい音を始めるときは再生中の音を止める。
  *   （file:// で開いても鳴るように Web Audio ではなく HTMLAudio を使う）
@@ -13,7 +14,7 @@
  *   そこで、まだ一度も再生に成功していない間は、触る・離す・クリック・キーのたびに無音を再生して
  *   <audio> の解錠を試み、実際に再生が成功した時点で解錠済みとする。以降はどの場面でも鳴らせる。
  *   ページを開いただけでは何も読み込まず、鳴らさない。
- * - 右上の小さなボタン1個で ON/OFF（文字なし、既定は ON）。OFF にすると再生中の音もすぐ止める。
+ * - 右上の小さなボタン1個で ON/OFF（文字なし、既定は ON）。OFF にすると再生中の音もすぐ止める（音フックも同じ）。
  * - 読み込み失敗・再生拒否はすべて握りつぶして無音で続ける（ゲームは止めない）。
  */
 (function () {
@@ -21,6 +22,7 @@
 
   var FILES = window.PREF_VOICE_FILES || null;
   var BASE = 'audio/';
+  var HOOK_BASE = 'hooks/';
   var LOG_MAX = 300;
 
   var el = null;          // 共有の <audio>（DOM には置かない）
@@ -93,7 +95,7 @@
   }
 
   // 新しい音を始める（再生中の音は止める）
-  function play(kind, id, file) {
+  function play(kind, id, file, base) {
     if (!file) return;
     if (!enabled) { record({ kind: kind, id: id, file: file, muted: true }); return; }
     var a = audio();
@@ -102,7 +104,7 @@
     current = { kind: kind, id: id, file: file };
     record({ kind: kind, id: id, file: file, unlocked: unlocked });
     try {
-      a.src = BASE + file;
+      a.src = (base || BASE) + file;
     } catch (_) {
       return;
     }
@@ -176,6 +178,11 @@
       if (!FILES) return;
       var i = pick(FILES.complete, -1);
       if (i >= 0) play('complete', null, FILES.complete[i]);
+    },
+    // 音フック（BRIEF4）: 47県それぞれ1本。ファイル名は県コードで決まる
+    hook: function (code) {
+      code = Number(code);
+      if (code >= 1 && code <= 47 && code === Math.floor(code)) play('hook', code, 'hook_' + (code < 10 ? '0' : '') + code + '.mp3', HOOK_BASE);
     },
     setEnabled: setEnabled,
     isEnabled: function () { return enabled; },

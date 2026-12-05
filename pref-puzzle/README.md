@@ -1,6 +1,6 @@
 # 都道府県パズル（pref-puzzle）
 
-`index.html` を開けばすぐ遊べます（`file://` で直接開いても、GitHub Pages でも動きます）。外部リソースは使っていません。仕様は [BRIEF.md](BRIEF.md)（ゲーム）、[BRIEF2.md](BRIEF2.md)（音声）、[BRIEF3.md](BRIEF3.md)（難易度 レベル1〜99）を参照してください。
+`index.html` を開けばすぐ遊べます（`file://` で直接開いても、GitHub Pages でも動きます）。外部リソースは使っていません。仕様は [BRIEF.md](BRIEF.md)（ゲーム）、[BRIEF2.md](BRIEF2.md)（音声）、[BRIEF3.md](BRIEF3.md)（難易度 レベル1〜99）、[BRIEF4.md](BRIEF4.md)（音フック）を参照してください。
 
 ## ファイル
 
@@ -11,14 +11,18 @@
 | `js/game.js` | 描画と操作（ドラッグ・パン・ピンチ・ホイール）、トレイ、完成演出、難易度の易化（自動ズーム・ヒントの光・境界線）とレベルの保存 |
 | `js/difficulty.js` | 難易度の設計（レベル → 各易化の強さ、県の大きさ順位、地方の区分、出題順、ズーム範囲）。ブラウザと Node の両方で使う |
 | `js/level.js` | 右上のレベルの数字ボタン、1〜99 の選択表、途中で変えたときの確認（続ける／レベルを変える） |
-| `js/voice.js` | 音声（持った・はまった・間違えた・完成）と右上の音声 ON/OFF ボタン |
+| `js/voice.js` | 音声（持った・はまった・間違えた・完成・タップの音フック）と右上の音声 ON/OFF ボタン |
 | `audio/` | 音声 MP3 101本（県ごとの hold/placed、励まし enc01〜05、完成 complete 2本） |
+| `hooks/` | 音フック MP3 47本（`hook_{県コード2桁}.mp3`、ピースをタップしたときに鳴る） |
+| `hooks_manifest.md` | 音フックの素材・ライセンスの一覧（クレジットの元データ） |
+| `data/hook_credits.js` | アプリ内に出す CC-BY 素材のクレジット（`hooks_manifest.md` から `node tools/build-hook-credits.mjs` で生成。manifest を変えたら作り直す） |
 | `data/voice_files.js` | 場面ごとの再生ファイル一覧（`audio/` のファイル名から `node tools/build-voice-list.mjs` で生成。音声を差し替えたら作り直す） |
 | `data/prefectures_simplified.geojson` | 形状データ（唯一の元データ） |
 | `data/prefectures_simplified.js` | 上の geojson をそのまま `window.PREF_GEOJSON = …` で包んだもの（`file://` では fetch が使えないため）。geojson を差し替えたら `node tools/build-data.mjs` で作り直す |
-| `tools/verify.mjs` | データ・吸着判定・音声ファイル一覧の検証（Node のみ、依存なし） |
+| `tools/verify.mjs` | データ・吸着判定・音声ファイル一覧・難易度・音フック（47本と manifest・クレジットの一致）の検証（Node のみ、依存なし） |
 | `tools/e2e.cjs` | ブラウザで実際にドラッグして47県をはめる E2E テスト（Playwright） |
 | `tools/e2e-voice.cjs` | 音声の E2E テスト（場面ごとの再生、1本ずつ鳴ること、ON/OFF、iPad Safari の再生制限の再現、読み込み失敗） |
+| `tools/e2e-hook.cjs` | 音フックの E2E テスト（タップで鳴る、ドラッグでは鳴らない、はめても鳴らない、OFF で止まる、全47県、タップでは難易度の介助を始めない、クレジットの表示） |
 | `tools/e2e-level.cjs` | 難易度の E2E テスト（L1・中間・L99 での各易化の効き方を画素で確認、保存とレベルアップ、選択表と確認） |
 
 ## 検証
@@ -37,6 +41,10 @@ node tools/e2e-voice.cjs
 
 ```bash
 node tools/e2e-level.cjs
+```
+
+```bash
+node tools/e2e-hook.cjs
 ```
 
 `tools/e2e*.cjs` には Playwright と Chromium が必要です（`npm i -D playwright && npx playwright install chromium`）。グローバルに入っている場合は `NODE_PATH=$(npm root -g) node tools/e2e.cjs` で動きます。
@@ -59,12 +67,28 @@ node tools/e2e-level.cjs
 
 ### 音声
 
-- 持ったとき その県の hold、はまったとき その県の placed、地図の違う場所で離したとき 励まし5本からランダム（直前と同じものは選ばない）、完成したとき 紙吹雪が出るのと同時に完成2本からランダム。
+- ドラッグを始めたとき（指が動いたとき）その県の hold、はまったとき その県の placed、地図の違う場所で離したとき 励まし5本からランダム（直前と同じものは選ばない）、完成したとき 紙吹雪が出るのと同時に完成2本からランダム。
 - トレイの上で離した（戻しただけの）ときは励まさない。地図に運んで違う場所で離したときだけ。
 - 鳴らすのは常に1本だけ。`<audio>` 1個を使い回し、新しい音を始めるときは再生中の音を止める（最後の県の placed は、0.3秒後に始まる完成の音で止まる）。
 - iPad Safari では、ユーザー操作の中で一度再生するまで音を鳴らせず、指を置いた瞬間はまだ操作として扱われない。そのため、ページを開いた直後の最初の1県は、持ったときの hold が鳴らないことがある。指を離した時点で無音を再生して解錠し、はまった音以降は鳴る。
 - ページを開いただけでは音声を読み込まず、鳴らさない。読み込みに失敗した音は無音のまま進む。
 - 右上の小さなボタンで ON/OFF（既定は ON、ページを開くたびに ON に戻る）。OFF にすると鳴っている音もすぐ止まる。ボタンを押しても地図やピースは動かない。
+
+### 音フック（BRIEF4）
+
+- トレイのピースをタップ（動かさずに離す）すると、その県の音フック `hooks/hook_{県コード2桁}.mp3` が鳴る。47県それぞれ別の音。
+- タップとドラッグの区別: 触ったらピースはすぐ指に付いて浮く（見た目は今まで通り）。触った所から指が 10px（マウスは 5px）以上動いたらドラッグで、そこで県名ボイス（hold）と難易度の介助（自動ズーム・ヒントの光・境界線）を始める。動かさずに離せば、押していた時間に関係なくタップ（`game.js` の `TAP_SLOP`）。
+- タップしたピースはトレイに戻る。はめる判定・励ましはしない。地図も動かさない（レベル1でもズームしない）。続けてタップできるように、タップで戻っている途中のピースは次に触ったときすぐ戻す。
+- はめたときは今まで通り placed（知識フレーズ）だけで、音フックは鳴らさない。
+- 音声と同じ `<audio>` で鳴らすので、鳴るのは常に1本。音声 ON/OFF ボタンで音フックも止まり、OFF の間はタップしても鳴らない。
+- 素材の一覧とライセンスは [hooks_manifest.md](hooks_manifest.md)。CC-BY の素材（群馬県・兵庫県・岡山県・沖縄県）のクレジットは、レベルを選ぶ表（右上の「Lv」ボタンで開く）の下に小さく「作者名 / タイトル / URL」で載せている（固定UIは増やさない。子どもが押してゲームの外へ出ないようにリンクにはしない）。
+
+| コード | 県 | 作者 | タイトル | URL | ライセンス |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 群馬県 | YleArkisto | Islanti, muta kuplii, kiehuu, kuuma lahde, mutalahde / Iceland, geothermal mud boiling, bubbling, hot spring, a close sound | https://freesound.org/people/YleArkisto/sounds/263987/ | CC BY |
+| 28 | 兵庫県 | dobroide | 20120429_stork_05.wav | https://freesound.org/people/dobroide/sounds/153500/ | CC BY |
+| 33 | 岡山県 | phonoflora | Queen Street Mill, loom running then stops.wav | https://freesound.org/people/phonoflora/sounds/201181/ | CC BY |
+| 47 | 沖縄県 | morgantj | okinawabeat2.mp3 | https://freesound.org/people/morgantj/sounds/59638/ | CC BY |
 
 ### 難易度（レベル1〜99）
 

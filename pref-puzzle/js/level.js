@@ -9,11 +9,13 @@
  *       「レベルを変える」… 選んだレベルで最初からやり直す
  *     表の外を押すと何も変えずに閉じる。
  * - 完成すると数字が次のレベルに変わる（ゲーム側で保存済み）。完成後に表から選ぶと次の回が始まる。
+ * - 表の下に、音フック（BRIEF4）の CC-BY 素材のクレジットを小さく載せる（固定UIは増やさない）。
+ *   文面は hooks_manifest.md から作った data/hook_credits.js（作者名 / タイトル / URL）。
  */
 (function () {
   'use strict';
 
-  var Game = window.PrefPuzzle, Lv = window.PrefLevel;
+  var Game = window.PrefPuzzle, Lv = window.PrefLevel, CREDITS = window.PREF_HOOK_CREDITS;
   var btn = document.getElementById('level-toggle');
   if (!Game || !Lv || !btn) return;
   var numEl = btn.querySelector('.num'), pendingEl = btn.querySelector('.pending');
@@ -113,8 +115,33 @@
       legend.appendChild(item);
     });
     panel.appendChild(legend);
+    var credits = creditsBlock();
+    if (credits) panel.appendChild(credits);
     var focus = grid.querySelector('.current');
     if (focus && focus.focus) try { focus.focus({ preventScroll: true }); } catch (_) { /* noop */ }
+  }
+
+  // 音フックの CC-BY 素材のクレジット（リンクにはしない。子どもが押してゲームの外へ出ないように）
+  function creditsBlock() {
+    if (!CREDITS || !CREDITS.items || !CREDITS.items.length) return null;
+    var licenses = [];
+    CREDITS.items.forEach(function (c) {
+      var name = String(c.license).replace(/^CC-BY/i, 'CC BY');
+      if (licenses.indexOf(name) < 0) licenses.push(name);
+    });
+    var box = el('div', 'level-credits');
+    box.appendChild(el('div', 'credits-head', '音の素材（' + licenses.join('・') + '）' + (CREDITS.source ? ' ' + CREDITS.source + ' の録音を一部切り取って使用' : '')));
+    var list = el('ul', 'credits-list');
+    CREDITS.items.forEach(function (c) {
+      var li = el('li', 'credits-item');
+      li.setAttribute('data-code', String(c.code));
+      li.appendChild(el('span', 'credits-pref', c.pref));
+      li.appendChild(document.createTextNode(c.author + ' / ' + c.title + ' / '));
+      li.appendChild(el('span', 'credits-url', c.url));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    return box;
   }
 
   function choose(n) {
