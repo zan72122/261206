@@ -15,6 +15,14 @@
  *   L88–95  境界線       ふだんは非表示。持っている間だけ全体の境界線を表示
  *   L96–99  境界線       完全非表示
  *
+ * お助けアイコン（BRIEF5）は独立したフェーズではなく、全レベルに付く。梯子は
+ *   ズーム+アイコン → 光+アイコン → 選択肢（並び・数・顔ぶれ）+アイコン → 境界線+アイコン
+ * になり、上の配分（どの易化をどのレベルで外すか）はそのまま。アイコンの出方だけを3つのレベル帯で弱めていく（付録）。
+ *   L1–33  前半  持って2秒で出始め、2秒ごとに1つ。12秒で正解の4隅を囲む
+ *   L34–66 中盤  8秒で出始め、3秒ごとに1つ。32秒で4隅を囲む（時間がかかっているときだけ）
+ *   L67–99 後半  15秒で出始め、4秒ごとに1つ。近づきの6つ（35秒）で一度止まり、60秒からようやく4隅を出す（72秒で囲む）
+ * どこに出すか（遠い県 → 近い県 → 4隅）は hints.js。
+ *
  * 外した易化は以後ずっと外したまま（どの軸も、レベルが上がって易しくなることはない）。
  * はまった県の境界線はどのレベルでも描く（はまった県とまだの県の境目は色の違いで元々見えているので、
  * 正解の手がかりにはならない。完成した地図はどのレベルでもいつもの見た目になる）。
@@ -93,7 +101,31 @@
       : L <= 95 ? { mode: 'held', near: 0 }
       : { mode: 'none', near: 0 };
     p.phase = L <= 25 ? 'zoom' : L <= 40 ? 'glow' : L <= 50 ? 'group' : L <= 62 ? 'batch' : L <= 75 ? 'faces' : 'border';
+    p.icons = iconBand(L);
     return p;
+  }
+
+  /*
+   * お助けアイコン（BRIEF5、付録のレベル帯）。どのフェーズにも付く（ズームや光とも同時に効く）。
+   *   start   : ピースを持ってから最初のアイコンを出すまで[ms]
+   *   step    : 次のアイコンを出すまでの間隔[ms]
+   *   approach: 4隅より前に出す「近づき」のアイコンの数（遠い県 → 近い県）
+   *   cornerAt: 4隅のアイコンを出し始めてよい時刻[ms]（後半は近づきの後ここまで止まる）
+   *   → 4隅は max(start + approach × step, cornerAt) から step ごとの4つの枠に出し（隅が海で3つ以下なら後ろから詰める）、
+   *     そろう時刻 = max(start + approach × step, cornerAt) + 3 × step
+   *      前半 2 + 2×2 = 6秒から 2秒ごと → 12秒 / 中盤 8 + 5×3 = 23秒から → 32秒 / 後半 60秒から 4秒ごと → 72秒
+   */
+  var ICON_BANDS = [
+    { band: 'early', to: 33, start: 2000, step: 2000, approach: 2, cornerAt: 0 },
+    { band: 'mid', to: 66, start: 8000, step: 3000, approach: 5, cornerAt: 0 },
+    { band: 'late', to: 99, start: 15000, step: 4000, approach: 6, cornerAt: 60000 }
+  ];
+  function iconBand(L) {
+    for (var i = 0; i < ICON_BANDS.length; i++) {
+      var b = ICON_BANDS[i];
+      if (L <= b.to) return { band: b.band, start: b.start, step: b.step, approach: b.approach, cornerAt: b.cornerAt };
+    }
+    return null;
   }
 
   // ---------- 出題順（並び・顔ぶれ） ----------
@@ -218,6 +250,7 @@
   }
 
   // ---------- 検証用: 易化の強さを「強いほど大きい」数値にして、レベルに対して増えないことを確かめる ----------
+  //   iconStart / iconStep / iconSurround: お助けアイコンの出始め・間隔・4隅がそろう時刻の逆数（早いほど大きい）
   //   place: 場所の介助。ズーム期は 1 + (全体表示に対する倍率の対数の平均)、光の期は 0〜1（不透明度×点灯時間を
   //          L26 で 1 とする）、どちらもなければ 0。ズームの最後（L25）は東/西日本が拡大されて映り、
   //          光の最初（L26）は拡大なしで東/西日本が光るだけなので、L25 ≥ 1 > L26 になる。
@@ -231,12 +264,17 @@
     } else if (P.glow) {
       place = (P.glow.opacity * P.glow.duration) / (0.35 * 2500);
     }
+    var ic = P.icons, surround = Math.max(ic.start + ic.approach * ic.step, ic.cornerAt) + 3 * ic.step;
     return {
       place: place,
       grouped: P.grouped,
       batch: P.batch,
       bias: P.bias,
-      border: BORDER_ORDER.length - BORDER_ORDER.indexOf(P.border.mode) + P.border.near / 10
+      border: BORDER_ORDER.length - BORDER_ORDER.indexOf(P.border.mode) + P.border.near / 10,
+      // お助けアイコン: 出始めが早いほど・間隔が短いほど・4隅がそろうのが早いほど強い
+      iconStart: 1000 / ic.start,
+      iconStep: 1000 / ic.step,
+      iconSurround: 1000 / surround
     };
   }
 
@@ -248,6 +286,7 @@
     REGION_OF: REGION_OF,
     HALVES: HALVES,
     FACE_K: FACE_K,
+    ICON_BANDS: ICON_BANDS,
     clampLevel: clampLevel,
     params: params,
     makeOrder: makeOrder,

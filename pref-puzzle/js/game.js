@@ -14,12 +14,18 @@
  * タップとドラッグ（BRIEF4）: トレイのピースは触ったらすぐ指に付いて浮く（見た目は今まで通り）。
  *   指が TAP_SLOP 以上動いたらドラッグの始まりで、県名ボイス（hold）と難易度の介助（自動ズーム・光・境界線）を始める。
  *   動かさずに離したらタップで、ピースはトレイに戻り、その県の音フック（hook）を鳴らす（はめる判定・励ましはしない）。
+ *
+ * お助けアイコン（BRIEF5）: ドラッグしている（ピースを選んでいる）間だけ、まわりの県にその県自身のアイコン
+ *   （data/hint_icons.js = hint_icons/icon_{コード}.svg）を、遠い県 → 近い県 → 正解の4隅 の順に1つずつ #fx に出す。
+ *   どこに・どの順に出すかは hints.js（PrefHints）、いつ出すかはレベル帯ごとに difficulty.js の params().icons。
+ *   ほかの易化（ズーム・光・トレイ・境界線）と一緒に、全レベルで効く。離す・はめる・持ち直すと消える。音声の ON/OFF とは無関係。
  */
 (function () {
   'use strict';
 
   var Geo = window.PrefGeo;
   var Lv = window.PrefLevel;
+  var Hints = window.PrefHints;
 
   // 音声（voice.js / BRIEF2）。読み込まれていなくても、例外が起きてもゲームは止めない
   function voice(kind, id) {
@@ -56,6 +62,7 @@
   var LEVEL_KEY = 'pref-puzzle-level';
   var ZOOM_IN_MS = 380, ZOOM_BACK_MS = 450; // 自動ズームで寄る／元の表示へ戻る時間
   var GLOW_COLOR = '#fff7cc', GLOW_IN_MS = 150, GLOW_OUT_MS = 150;
+  var HINT_IN_MS = 260, HINT_OUT_MS = 180; // お助けアイコンが出る（ふくらむ）／消える時間
 
   var stage = document.getElementById('stage');
   var mapCanvas = document.getElementById('map');
@@ -92,6 +99,10 @@
   var selBorders = null;  // 持っている間だけ境界線を描く県（{ all: true } または { ids: {id: true} }）
   var mapForce = false;   // 境界線の描き方が変わったので地図を描き直す
   var landPath = null, halfPaths = {}, halfBoxes = {};
+  var hint = null;        // お助けアイコン（BRIEF5）: { t0, end, id, cfg, list: [出すアイコン] }
+  var hintTimer = 0;      // 次のアイコンを出す時刻に描き直すためのタイマー
+  var hintAnim = false;   // アイコンがふくらんでいる／消えている途中
+  var hintImg = {};       // 県 id → { img, ok, bmp: {大きさ: 描いておいた canvas} }
 
   var resolveReady;
   var ready = new Promise(function (r) { resolveReady = r; });
@@ -428,12 +439,13 @@
 
   // ピースを持った（選んだ）
   function beginSelection(p, t) {
-    var P = lv.P;
+    var P = lv.P, settled = { s: view.s, tx: view.tx, ty: view.ty }; // 介助が落ち着いたあとの表示
     if (P.zoom !== null) {
       // 自動ズーム: その県の地方（レベルが上がるほど広い範囲）が映るように寄る。
       // 前の選択から戻っている途中なら、戻る先（選ぶ前の表示）はそのまま覚えておく
       if (!zoomHome) zoomHome = { s: view.s, tx: view.tx, ty: view.ty };
-      animateView(zoomTarget(p.id), ZOOM_IN_MS, false, t);
+      settled = zoomTarget(p.id);
+      animateView(settled, ZOOM_IN_MS, false, t);
     } else if (P.glow) {
       // ヒントの光: その県を含む東/西日本がほんのり光る（ズームとは同時に使わない）
       var half = Lv.halfOf(p.id);
@@ -449,6 +461,7 @@
       mapForce = true;
       dirty.map = true;
     }
+    beginHints(p, t, settled);
   }
 
   // 選択が終わった（離した）。はまったときの表示の戻しは、はまり終わってから（finishPlace）
@@ -459,6 +472,7 @@
 
   function clearSelection() {
     if (glow && !glow.end) glow.end = now();
+    endHints();
     if (selBorders) {
       selBorders = null;
       mapForce = true;
@@ -487,6 +501,88 @@
 
   function glowOver(t) {
     return t - glow.t0 >= glow.duration || (glow.end && t - glow.end >= GLOW_OUT_MS);
+  }
+
+  // ---------- お助けアイコン（BRIEF5） ----------
+  // 県 id のアイコン画像（data: URL の SVG。読み込み済みなら ok）
+  function hintIcon(id) {
+    var h = hintImg[id];
+    if (h) return h;
+    h = hintImg[id] = { img: null, ok: false, bmp: {} };
+    var svg = window.PREF_HINT_ICONS && window.PREF_HINT_ICONS[id];
+    if (!svg || typeof Image !== 'function') return h;
+    var img = new Image();
+    img.onload = function () { h.ok = true; if (hint) { dirty.fx = true; schedule(); } };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    h.img = img;
+    return h;
+  }
+
+  // アイコンを画面 px の大きさ dpx（端末 px）で描いておいた canvas（毎フレーム SVG を描き直さないように）
+  function hintBitmap(h, dpx) {
+    var k = Math.max(16, Math.ceil(dpx / 8) * 8);
+    if (!h.bmp[k]) {
+      var c = document.createElement('canvas');
+      c.width = c.height = k;
+      c.getContext('2d').drawImage(h.img, 0, 0, k, k);
+      h.bmp[k] = c;
+    }
+    return h.bmp[k];
+  }
+
+  // ピースを選んだ: 出すアイコンと時刻を決める。v = 自動ズームが落ち着いたあとの表示（その範囲に入る県に出す）
+  function beginHints(p, t, v) {
+    endHints();
+    hint = null;
+    var cfg = lv.P.icons;
+    if (!cfg || !Hints || !window.PREF_HINT_ICONS) return;
+    var vb = [-v.tx / v.s, -v.ty / v.s, (L.W - v.tx) / v.s, (L.mapH - v.ty) / v.s];
+    var list = Hints.timeline(cfg, Hints.plan(world, p.id, { s: v.s, view: vb, approach: cfg.approach }));
+    list.forEach(function (it) { hintIcon(it.id); });
+    hint = { t0: t, end: 0, id: p.id, cfg: cfg, list: list };
+    dirty.fx = true;
+  }
+
+  // 選択が終わった: アイコンを消す（すぐ薄くして消す）
+  function endHints() {
+    if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0; }
+    if (hint && !hint.end) { hint.end = now(); dirty.fx = true; }
+  }
+
+  // #fx に出ているアイコンを描く。描いた範囲を返す。次のアイコンの時刻にはタイマーで描き直す
+  function drawHints(c, t) {
+    // 消えている途中は時刻を止める（消えながら次のアイコンが出てこないように）
+    var h = hint, d = L.dpr, el = (h.end || t) - h.t0, fade = 1, drawn = null, next = Infinity;
+    if (h.end) {
+      fade = 1 - (t - h.end) / HINT_OUT_MS;
+      if (fade <= 0) { hint = null; return null; }
+      hintAnim = true;
+    }
+    c.save();
+    c.setTransform(d, 0, 0, d, 0, 0);
+    c.beginPath();
+    c.rect(0, 0, L.W, L.mapH);
+    c.clip();
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    for (var i = 0; i < h.list.length; i++) {
+      var it = h.list[i];
+      if (it.at > el) { if (it.at < next) next = it.at; continue; }
+      var ic = hintIcon(it.id);
+      if (!ic.ok) continue;
+      var k = clamp((el - it.at) / HINT_IN_MS, 0, 1);
+      if (k < 1 && !h.end) hintAnim = true;
+      var sc = toScreen(it.x, it.y), size = 2 * it.r * view.s, w = size * (0.4 + 0.6 * easeOutCubic(k));
+      c.globalAlpha = fade * clamp(k / 0.6, 0, 1);
+      c.drawImage(hintBitmap(ic, size * d), sc[0] - w / 2, sc[1] - w / 2, w, w);
+      drawn = unite(drawn, [sc[0] - size / 2 - 1, sc[1] - size / 2 - 1, sc[0] + size / 2 + 1, sc[1] + size / 2 + 1]);
+    }
+    c.restore();
+    if (!h.end && next < Infinity && !hintTimer) {
+      hintTimer = setTimeout(function () { hintTimer = 0; dirty.fx = true; schedule(); }, Math.max(0, next - el) + 4);
+    }
+    if (!drawn) return null;
+    return [Math.max(0, drawn[0]), Math.max(0, drawn[1]), Math.min(L.W, drawn[2]), Math.min(L.mapH, drawn[3])];
   }
 
   // いまの地図の境界線の描き方: 'all' = 全県（いつもの地図）、'some' = はまった県と、選択中に見せる県だけ
@@ -549,6 +645,8 @@
     var t = now();
     active = null;
     glow = null;
+    endHints();
+    hint = null;
     selBorders = null;
     zoomHome = null;
     viewAnim = null;
@@ -887,6 +985,11 @@
         }
       }
     }
+    if (hint) {
+      // お助けアイコン（持っているピースより下、地図と光より上）
+      var hb2 = drawHints(c, t);
+      if (hb2) drawn = unite(drawn, hb2);
+    }
     if (active) {
       var pose = active.phase === 'held' ? heldPose(t) : active.pose;
       var lifted = active.phase === 'held' ? 6 : active.phase === 'return' ? 4 : 0;
@@ -909,11 +1012,13 @@
     if (viewAnim) { stepViewAnim(t); dirty.map = true; more = true; }
     if (active) { if (updateActive(t)) more = true; dirty.fx = true; }
     if (flashes.length || glow) { dirty.fx = true; more = true; }
+    if (hint) dirty.fx = true;
     if (confetti) { stepConfetti(t); dirty.fx = true; more = true; }
     if (dirty.map) { dirty.map = updateMap(t); if (dirty.map) more = true; }
     if (dirty.tray) { dirty.tray = drawTray(t); if (dirty.tray) more = true; }
+    hintAnim = false;
     if (dirty.fx) { drawFx(t); dirty.fx = false; }
-    if (more) schedule();
+    if (more || hintAnim) schedule();
   }
 
   // ---------- input ----------
@@ -1069,6 +1174,11 @@
 
     schedule();
     resolveReady(true);
+    // お助けアイコンの下ごしらえ（県ごとの内側の点）と画像の読み込みを、最初の描画のあとに済ませておく
+    setTimeout(function () {
+      if (Hints) Hints.prepare(world);
+      if (window.PREF_HINT_ICONS) for (var id = 1; id <= 47; id++) hintIcon(id);
+    }, 300);
   }
 
   function loadData() {
@@ -1193,13 +1303,40 @@
       },
       isIdle: function () { return !active && !game.dealAt; },
       // 持っているピース（タップかドラッグかが決まったか）
-      held: function () { return active && active.phase === 'held' ? { id: active.pref.id, dragging: active.dragging } : null; },
+      held: function () {
+        if (!active || active.phase !== 'held') return null;
+        var ps = heldPose(now()), p = active.pref, b = p.coreBox;
+        return {
+          id: p.id, dragging: active.dragging,
+          box: [ps.x + (b[0] - p.center[0]) * ps.s, ps.y + (b[1] - p.center[1]) * ps.s, ps.x + (b[2] - p.center[0]) * ps.s, ps.y + (b[3] - p.center[1]) * ps.s]
+        };
+      },
+      // 県 id の内側の点（お助けアイコンの下ごしらえの格子）の画面座標
+      prefPoints: function (id) {
+        return Hints.prepare(world).pref[id].pts.map(function (pt) { var sc = toScreen(pt.x, pt.y); return { x: sc[0], y: sc[1] }; });
+      },
       tapSlop: TAP_SLOP,
       // 難易度の当てはめ状況
       levelParams: function () { return lv.P; },
       zoomTarget: function (id) { return lv.P.zoom === null ? null : zoomTarget(id); },
       zoomHome: function () { return zoomHome ? Object.assign({}, zoomHome) : null; },
       viewAnimating: function () { return !!viewAnim; },
+      // お助けアイコン: いま出す予定のアイコン（画面座標・大きさ・出す時刻・出ているか）
+      hints: function () {
+        if (!hint) return null;
+        var t = now(), el = t - hint.t0;
+        return {
+          id: hint.id, band: hint.cfg.band, elapsed: el, ended: !!hint.end, cfg: Object.assign({}, hint.cfg),
+          icons: hint.list.map(function (it) {
+            var sc = toScreen(it.x, it.y);
+            return {
+              id: it.id, kind: it.kind, dir: it.dir || null, slot: it.slot == null ? null : it.slot, at: it.at,
+              shown: it.at <= el && !hint.end, loaded: !!(hintImg[it.id] && hintImg[it.id].ok),
+              x: sc[0], y: sc[1], size: 2 * it.r * view.s, wx: it.x, wy: it.y, r: it.r, d: it.d
+            };
+          })
+        };
+      },
       glow: function () { var t = now(); return glow ? { half: glow.half, id: glow.id, opacity: glow.opacity, duration: glow.duration, alpha: glowAlpha(t), ended: !!glow.end } : null; },
       borders: function () {
         return { mode: borderMode(), selected: selBorders ? (selBorders.all ? 'all' : Object.keys(selBorders.ids).map(Number)) : null };
