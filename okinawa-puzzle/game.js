@@ -19,7 +19,14 @@
   'use strict';
 
   var DATA_URL = 'data/okinawa_municipalities_simplified.geojson';
-  var PER_BATCH = 4;
+  // トレイ（BRIEF.md 13）: 画面右側の縦配列、2列グリッド。個数が変わっても2列のまま行数だけが変わる
+  // （4個 = 2列×2行、BRIEF3 で 8個になると 2列×4行）。
+  var TRAY_COLS = 2;
+  var TRAY_MAX = 8;       // トレイに並ぶ最大数（BRIEF3）。トレイの縮尺はこの最大の格子で決める
+  // 一度に出す数（BRIEF.md: 4）。検証用に、ページ読み込み前に
+  // window.OKINAWA_PUZZLE_OPTIONS = { perBatch: 8 } として変えられる（画面からは変えられない）。
+  var OPTS = window.OKINAWA_PUZZLE_OPTIONS || {};
+  var PER_BATCH = Math.max(1, Math.min(TRAY_MAX, Math.round(OPTS.perBatch || 4)));
   var EARTH_R = 6371.0088; // km
   var SVGNS = 'http://www.w3.org/2000/svg';
 
@@ -172,28 +179,37 @@
     L.W = app.clientWidth;
     L.H = app.clientHeight;
     L.bandH = band.getBoundingClientRect().height;
-    L.trayH = Math.round(clamp(L.H * 0.2, 130, 230));
-    app.style.setProperty('--tray', L.trayH + 'px');
-    L.mapH = L.H - L.bandH;           // 地図の描画領域（トレイの裏まで）
-    L.trayTop = L.mapH - L.trayH;
-    L.line = 4;
-    L.padX = clamp(L.W * 0.02, 6, 28);
-    L.slotW = (L.W - 2 * L.padX) / PER_BATCH;
-    L.slotH = L.trayH - L.line;
-    var innerW = L.slotW - 2 * clamp(L.slotW * 0.06, 4, 20);
-    var innerH = L.slotH - 2 * clamp(L.slotH * 0.08, 4, 18);
-    L.trayS = Math.min(innerW / maxBW, innerH / maxBH);   // トレイの共通縮尺（px/km）
+    L.mapH = L.H - L.bandH;           // 地図の描画領域の高さ（下端の帯の上まで）
+    // トレイは画面右側の縦長の領域。地図はその左の縦長の領域に見える（地図の描画はトレイの裏まで続く）
+    L.trayW = Math.round(clamp(L.W * 0.34, 120, 480));
+    app.style.setProperty('--tray-w', L.trayW + 'px');
+    L.trayLeft = L.W - L.trayW;
+    L.line = 4;                       // トレイ左端の緑の線
+    L.padX = clamp(L.trayW * 0.03, 3, 14);
+    L.colW = (L.trayW - L.line - 2 * L.padX) / TRAY_COLS;
+    // 格子は右上の音声ボタンの下から（ボタンとピースが重ならないように）
+    var vb = document.getElementById('voice-toggle');
+    var gap = clamp(L.H * 0.01, 4, 10);
+    L.gridTop = Math.round((vb ? Math.max(0, vb.getBoundingClientRect().bottom) : 0) + gap);
+    L.gridH = Math.max(40, L.mapH - L.gridTop - gap);
+    // トレイの共通縮尺（px/km）: 最大数（2列×4行）のマスに最大のピースが収まる大きさ。
+    // 並ぶ数が減ってマスが大きくなっても縮尺は変えない（大きさの比が実際と同じまま）。
+    var cellH = L.gridH / Math.ceil(TRAY_MAX / TRAY_COLS);
+    var innerW = L.colW - 2 * clamp(L.colW * 0.06, 3, 16);
+    var innerH = cellH - 2 * clamp(cellH * 0.06, 3, 14);
+    L.trayS = Math.min(innerW / maxBW, innerH / maxBH);
 
     var IW = island.x1 - island.x0, IH = island.y1 - island.y0;
-    var visH = L.mapH - L.trayH;
-    // 初期縮尺: 本島の東西幅が画面幅に収まる（南北は収まらないのでスクロールする）
-    L.s0 = Math.min(L.W * 0.94 / IW, visH * 2.2 / IH);
+    var visW = L.W - L.trayW;
+    // 初期縮尺: 本島の東西幅が地図の領域の幅に収まる（南北は収まりきらないのでスクロールする）
+    L.s0 = Math.min(visW * 0.94 / IW, L.mapH * 2.2 / IH);
     // 縮小は本島全体が一画面に見えるところまで、拡大は初期の3.5倍まで
-    L.sMin = Math.min(L.W / IW, visH / IH) * 0.75;
+    L.sMin = Math.min(visW / IW, L.mapH / IH) * 0.75;
     L.sMax = L.s0 * 3.5;
   }
 
-  function visibleH() { return trayShown ? L.mapH - L.trayH : L.mapH; }
+  // 地図が見えている領域の幅（トレイが出ているときはその左側だけ）
+  function visibleW() { return trayShown ? L.W - L.trayW : L.W; }
 
   // 画面中央（km）が動ける範囲。本島が画面の3/4以下に収まる縮尺では全体が画面内に残り、
   // それより拡大しているときは本島の端が画面の1/4の位置まで来るところまでスクロールできる。
@@ -204,22 +220,22 @@
 
   function clampView() {
     view.s = clamp(view.s, L.sMin, L.sMax);
-    var vh = visibleH();
-    var cx = (L.W / 2 - view.tx) / view.s;
+    var vw = visibleW(), vh = L.mapH;
+    var cx = (vw / 2 - view.tx) / view.s;
     var cy = (vh / 2 - view.ty) / view.s;
-    var rx = centerRange(island.x0, island.x1, L.W / 2 / view.s);
+    var rx = centerRange(island.x0, island.x1, vw / 2 / view.s);
     var ry = centerRange(island.y0, island.y1, vh / 2 / view.s);
     var ccx = clamp(cx, rx[0], rx[1]);
     var ccy = clamp(cy, ry[0], ry[1]);
-    view.tx = L.W / 2 - ccx * view.s;
+    view.tx = vw / 2 - ccx * view.s;
     view.ty = vh / 2 - ccy * view.s;
     return { x: ccx !== cx, y: ccy !== cy };
   }
 
   function centerView(cx, cy, s) {
     view.s = s;
-    view.tx = L.W / 2 - cx * s;
-    view.ty = visibleH() / 2 - cy * s;
+    view.tx = visibleW() / 2 - cx * s;
+    view.ty = L.mapH / 2 - cy * s;
     clampView();
   }
 
@@ -260,18 +276,25 @@
 
   function batchSize() { return Math.min(PER_BATCH, order.length - batchStart); }
 
-  function slotLeft(i) {
-    var n = batchSize();
-    return (L.W - n * L.slotW) / 2 + i * L.slotW;
+  // マス i の矩形（トレイ内の座標。トレイは画面の上端から始まるので y は画面座標と同じ）。
+  // 2列グリッドで左上から右へ並べ、行数 = ⌈個数 / 2⌉。行はトレイの高さを等分する。
+  function slotRect(i) {
+    var rows = Math.max(1, Math.ceil(batchSize() / TRAY_COLS));
+    var rowH = L.gridH / rows;
+    return {
+      x: L.line + L.padX + (i % TRAY_COLS) * L.colW,
+      y: L.gridTop + Math.floor(i / TRAY_COLS) * rowH,
+      w: L.colW, h: rowH
+    };
   }
 
   // トレイ内でのピースの画面上の矩形
   function trayPieceRect(slot) {
-    var p = pieces[slot.piece];
+    var p = pieces[slot.piece], r = slotRect(slot.index);
     var w = p.bw * L.trayS, h = p.bh * L.trayS;
     return {
-      x: slotLeft(slot.index) + (L.slotW - w) / 2,
-      y: L.trayTop + L.line + (L.slotH - h) / 2,
+      x: L.trayLeft + r.x + (r.w - w) / 2,
+      y: r.y + (r.h - h) / 2,
       w: w, h: h
     };
   }
@@ -298,10 +321,12 @@
     slots.forEach(function (slot, i) {
       var el = slot.el;
       if (i >= n) { el.style.display = 'none'; return; }
+      var r = slotRect(i);
       el.style.display = '';
-      el.style.left = slotLeft(i) + 'px';
-      el.style.width = L.slotW + 'px';
-      el.style.height = L.slotH + 'px';
+      el.style.left = r.x + 'px';
+      el.style.top = r.y + 'px';
+      el.style.width = r.w + 'px';
+      el.style.height = r.h + 'px';
       if (slot.piece >= 0 && slot.tp) {
         var p = pieces[slot.piece];
         var w = p.bw * L.trayS, h = p.bh * L.trayS;
@@ -309,8 +334,8 @@
         slot.tp.setAttribute('height', h);
         slot.tp.style.width = w + 'px';
         slot.tp.style.height = h + 'px';
-        slot.tp.style.left = (L.slotW - w) / 2 + 'px';
-        slot.tp.style.top = (L.slotH - h) / 2 + 'px';
+        slot.tp.style.left = (r.w - w) / 2 + 'px';
+        slot.tp.style.top = (r.h - h) / 2 + 'px';
       }
     });
   }
@@ -549,9 +574,9 @@
     }
 
     // 音声: はまった → placed。地図の違う場所で離した → 励まし。
-    // トレイの場所（持ち上げ中は退いている）で離したのは戻しただけなので励まさない（日本版と同じ）。
+    // トレイの場所（画面右側。持ち上げ中は退いている）で離したのは戻しただけなので励まさない（日本版と同じ）。
     if (ok) voice('placed', p.id);
-    else if (dropped && d.fy < L.trayTop) voice('miss');
+    else if (dropped && d.fx < L.trayLeft) voice('miss');
 
     var X0 = d.X, Y0 = d.Y, sc0 = d.sc;
     if (ok) {
@@ -692,8 +717,8 @@
   function onResize() {
     if (!island) return;
     cancelDrag();
-    var cx = (L.W / 2 - view.tx) / view.s;
-    var cy = (visibleH() / 2 - view.ty) / view.s;
+    var cx = (visibleW() / 2 - view.tx) / view.s;
+    var cy = (L.mapH / 2 - view.ty) / view.s;
     var z = view.s / L.s0;
     layout();
     centerView(cx, cy, clamp(L.s0 * z, L.sMin, L.sMax));

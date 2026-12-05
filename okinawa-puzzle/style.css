@@ -3,7 +3,7 @@
    ピース・はまった市町村 #4dac0c / 持っているピース #5dc119 / トレイ #e6e6e6 */
 
 :root {
-  --tray: 200px;
+  --tray-w: 460px;
   --band: calc(16px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -77,33 +77,33 @@ body {
   stroke: #173a04;
 }
 
-/* ---- トレイ ---- */
+/* ---- トレイ（BRIEF.md 13: 画面右側の縦配列・2列グリッド。地図はその左の縦長の領域） ---- */
 #tray {
   position: absolute;
-  left: 0;
+  top: 0;
   right: 0;
   bottom: var(--band);
-  height: var(--tray);
+  width: var(--tray-w);
   background: #e6e6e6;
   z-index: 2;
   transition: transform 0.2s ease;
   touch-action: none;
 }
-#tray.away { transform: translateY(100%); }
+/* ピースを持っている間（と完成後）は右へ退いて、裏の地図を見せる */
+#tray.away { transform: translateX(100%); }
 #tray.away.instant { transition: none; }
 
 #tray-line {
   position: absolute;
   left: 0;
-  right: 0;
   top: 0;
-  height: 4px;
+  bottom: 0;
+  width: 4px;
   background: #54af17;
 }
 
 .slot {
   position: absolute;
-  top: 4px;
   touch-action: none;
   cursor: grab;
 }

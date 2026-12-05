@@ -140,7 +140,8 @@ function driver(h, mode) {
     });
     return {
       s: m[0], tx: m[4], ty: m[5], slots, W: innerWidth,
-      trayTop: innerHeight - tray.offsetHeight - document.getElementById('band').offsetHeight,
+      // 地図が見えている領域 = トレイ（画面右側）の左、下端の帯の上
+      trayLeft: tray.offsetLeft, mapH: innerHeight - document.getElementById('band').offsetHeight,
       trayAway: tray.classList.contains('away'),
       placed: [...document.querySelectorAll('#world path.placed')].map((p) => p.dataset.id),
       busy: document.querySelectorAll('.float').length,
@@ -150,11 +151,11 @@ function driver(h, mode) {
   async function panTo(id) {
     for (let i = 0; i < 8; i++) {
       const st = await state(), t = await target(id);
-      const dx = st.W / 2 - t.x, dy = st.trayTop / 2 - t.y;
+      const dx = st.trayLeft / 2 - t.x, dy = st.mapH / 2 - t.y;
       if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
-      const lim = Math.min(st.W, st.trayTop) - 120;
+      const lim = Math.min(st.trayLeft, st.mapH) - 120;
       const sx = Math.max(-lim, Math.min(lim, dx)), sy = Math.max(-lim, Math.min(lim, dy));
-      const x0 = Math.abs(sx) < 1 ? st.W / 2 : (sx > 0 ? 60 : st.W - 60), y0 = Math.abs(sy) < 1 ? st.trayTop / 2 : (sy > 0 ? 60 : st.trayTop - 60);
+      const x0 = Math.abs(sx) < 1 ? st.trayLeft / 2 : (sx > 0 ? 60 : st.trayLeft - 60), y0 = Math.abs(sy) < 1 ? st.mapH / 2 : (sy > 0 ? 60 : st.mapH - 60);
       await gesture([x0, y0], [x0 + sx, y0 + sy], 10, 16, 120);
       await sleep(60);
       const st2 = await state();
