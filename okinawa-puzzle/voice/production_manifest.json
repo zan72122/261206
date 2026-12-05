@@ -2,6 +2,24 @@
   "model": "Aratako/Irodori-TTS-v4.1-Small",
   "output_dir": "okinawafull",
   "zip": "/content/irodori_okinawafull.zip",
+  "generation": {
+    "status": "generated_and_verified",
+    "generated_files": 59,
+    "failed_files": 0,
+    "verification": "voice/verification_report.json",
+    "verified_ok": 59,
+    "missing": [],
+    "bad": [],
+    "duration_sec_min": 1.36,
+    "duration_sec_max": 12.4,
+    "mp3": {
+      "dir": "okinawa-puzzle/audio/",
+      "format": "48kHz mono 64kbps MP3",
+      "files": 59,
+      "total_bytes": 2445087
+    },
+    "wav_archive": "voice/full_outputs/ (59 WAV, as generated)"
+  },
   "voices": {
     "v1_genki_girl": "元気いっぱいの若い女性の声優。アニメの主人公のような、明るく可愛い声で、子供を応援するように話す。",
     "v2_yasashii_oneesan": "優しく包み込むような大人の女性。穏やかで温かい声で、子供を見守るように話す。",
