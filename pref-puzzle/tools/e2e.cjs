@@ -4,7 +4,8 @@
 //
 // Playwright が必要（npm i -D playwright && npx playwright install chromium）。
 // iPad 横画面（1366×1024、Retina）相当で index.html を file:// で直接開き、次を確認する:
-//   - 外部リソースへのアクセスがない／コンソールエラーがない／画面に文字がない／音を出すAPIを使わない
+//   - 外部リソースへのアクセスがない／コンソールエラーがない／画面に文字がない
+//   - 固定UIは音声ON/OFFボタン1個だけ／ページを開いただけでは音を出さない（場面ごとの音声は tools/e2e-voice.cjs）
 //   - トレイは 4県ずつ（最後は3県）、順番は毎回ランダム
 //   - 違う場所・トレイ上で離すとトレイに戻る、隣の県の位置でもはまらない
 //   - ピースを持っている間は地図が動かない（ドラッグ・ホイール・2本目の指）
@@ -32,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 2, hasTouch: true });
-  // 音を出す API が使われたら記録する
+  // 音を出す API が使われたら記録する（ページを開いただけでは 0 のはず）
   await context.addInitScript(() => {
     window.__soundCalls = 0;
     const mark = () => { window.__soundCalls++; };
@@ -112,7 +113,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const self = await api(() => { const r = PrefPuzzle.selfTest(); return { ok: r.ok, errors: r.errors, count: r.count, minTol: Math.min(...r.rows.map((x) => x.tolPxAtFit)) }; });
   check(self.ok && self.count === 47, `selfTest: 47県のデータ・判定・全体表示での正解位置 OK（全体表示での最小許容 ${self.minTol}px）` + (self.ok ? '' : ' ' + self.errors.join('; ')));
   check((await api(() => document.body.innerText.trim())) === '', '画面に文字がない');
-  check((await api(() => document.querySelectorAll('img,audio,video,button,input,iframe').length)) === 0, '画像・音声・ボタン要素がない');
+  check((await api(() => document.querySelectorAll('img,audio,video,input,iframe').length)) === 0, '画像・音声・入力要素がない');
+  check((await api(() => Array.from(document.querySelectorAll('button')).map((b) => b.id).join())) === 'voice-toggle', '固定UIは音声ON/OFFボタン1個だけ');
+  check((await api(() => window.__soundCalls)) === 0, 'ページを開いただけでは音を出さない');
   check(new Set(order1).size === 47 && order1.length === 47, '出題順は47県を1回ずつ');
   let tray = await trayReady();
   check(tray.length === 4, 'トレイに4県');
@@ -277,7 +280,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log(`  info 描画時間（このマシンのヘッドレス Chromium、GPUなし・DPR2）: パン/ピンチ中 ${bench.mapMove.toFixed(2)}ms/フレーム、ピースを動かす ${bench.piece.toFixed(2)}ms/フレーム、地図の描き直し ${bench.mapFull.toFixed(2)}ms/回（指を止めた/離したときのみ）`);
   check(consoleErrors.length === 0, 'コンソールエラーなし' + (consoleErrors.length ? ': ' + consoleErrors.join(' | ') : ''));
   check(outside.length === 0, '外部リソースへのアクセスなし' + (outside.length ? ': ' + outside.join(' ') : ''));
-  check((await api(() => window.__soundCalls)) === 0, '音を出す API を使っていない');
 
   await browser.close();
   console.log(`\nスクリーンショット: ${outDir}`);

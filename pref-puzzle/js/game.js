@@ -14,6 +14,13 @@
 
   var Geo = window.PrefGeo;
 
+  // 音声（voice.js / BRIEF2）。読み込まれていなくても、例外が起きてもゲームは止めない
+  function voice(kind, id) {
+    var V = window.PrefVoice;
+    if (!V || typeof V[kind] !== 'function') return;
+    try { V[kind](id); } catch (_) { /* 無音で続行 */ }
+  }
+
   var COLORS = {
     sea: '#f2f2f2',
     land: '#cdcdcd',
@@ -263,6 +270,7 @@
       from: { dx: fromDx, dy: fromDy, s: it.ts },
       to: { dx: toDx, dy: toDy - lift, s: s1 }
     };
+    voice('hold', p.id);
     dirty.tray = dirty.fx = true;
     schedule();
   }
@@ -279,10 +287,12 @@
   // 指を離した: 近ければはめる、違えばトレイに戻す
   function release(cancelled) {
     var a = active, t = now(), pose = heldPose(t), ok = false;
-    if (!cancelled && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH) {
+    var overMap = !cancelled && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
+    if (overMap) {
       var w = toWorld(pose.x, pose.y);
       ok = Geo.isSnap(a.pref, w[0], w[1], view.s);
     }
+    if (overMap && !ok) voice('miss'); // 地図の違う場所で離した（トレイの上に戻しただけのときは鳴らさない）
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
     a.start = pose;
@@ -319,6 +329,7 @@
     game.placed++;
     newlyPlaced.push(a.pref);
     flashes.push({ pref: a.pref, t0: t });
+    voice('placed', a.pref.id);
     dirty.map = dirty.tray = dirty.fx = true;
     var batchDone = game.batch.every(function (i) { return i.state === 'placed'; });
     if (batchDone) {
@@ -382,6 +393,7 @@
   function stepConfetti(t) {
     var C = confetti, dt = clamp((t - C.last) / 1000, 0, 0.05);
     C.last = t;
+    if (!C.voiced && t >= C.t0) { C.voiced = true; voice('complete'); } // 紙吹雪が出るのと同時に
     var g = 1500 * (L.H / 1024), term = 230 * Math.sqrt(L.H / 1024), alive = 0, ts = t / 1000;
     C.parts.forEach(function (p) {
       if (t - C.t0 < p.delay) { alive++; return; }
@@ -850,6 +862,7 @@
       },
       isIdle: function () { return !active && !game.dealAt; },
       hasConfetti: function () { return !!confetti; },
+      confettiStart: function () { return confetti ? confetti.t0 : null; },
       // 描画の負荷計測[ms/回]。ブラウザは描画命令を溜めて後で描くことがあるので、1px 読み出して毎回描き切らせる。
       //   mapFull  … 地図を全部描き直す（指を止めた／離したとき、ずれが大きいときだけ）
       //   mapMove  … パン・ピンチ中の1フレーム（CSS transform の更新のみ）
