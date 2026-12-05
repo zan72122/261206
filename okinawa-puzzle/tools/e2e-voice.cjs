@@ -95,6 +95,8 @@ function instrument(opts) {
 async function openGame(browser, url, { ios = false, touch = true, block = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: touch, deviceScaleFactor: 1 });
   await context.addInitScript(instrument, { ios });
+  // 音声の確認は、自動ズーム・ヒントの光がなく、トレイが4個のレベル（BRIEF3 の L60）で行う
+  await context.addInitScript(() => { try { localStorage.setItem('okinawa-puzzle-level', '60'); } catch (e) { /* noop */ } });
   const page = await context.newPage();
   const errors = [];
   const audioRequests = [];
@@ -215,7 +217,7 @@ function neighbourOffsets() {
       const d = driver(h, 'touch');
       let vs = await voiceState(page);
       check(h.audioRequests.length === 0 && vs.plays.length === 0 && vs.media.length === 0, 'ページを開いただけでは音声を読み込まず、鳴らさない');
-      check((await page.evaluate(() => document.querySelectorAll('button').length)) === 1 && (await page.evaluate(() => document.body.innerText.trim())) === '', '固定UIは音声ボタン1個だけ・画面に文字なし');
+      check((await page.evaluate(() => [...document.querySelectorAll('button')].map((b) => b.id).join())) === 'voice-toggle,level-toggle' && (await page.evaluate(() => document.body.innerText.replace(/\s/g, ''))) === 'Lv60', '固定UIは音声ボタンとレベルのボタンの2個だけ・文字はレベルの数字だけ');
       check(vs.v.enabled && (await page.getAttribute('#voice-toggle', 'aria-pressed')) === 'true', '既定は ON');
       await page.screenshot({ path: path.join(outDir, 'A-01-initial.png') });
 
