@@ -1,0 +1,412 @@
+{
+  "model": "Aratako/Irodori-TTS-v4.1-Small",
+  "output_dir": "okinawafull",
+  "zip": "/content/irodori_okinawafull.zip",
+  "voices": {
+    "v1_genki_girl": "元気いっぱいの若い女性の声優。アニメの主人公のような、明るく可愛い声で、子供を応援するように話す。",
+    "v2_yasashii_oneesan": "優しく包み込むような大人の女性。穏やかで温かい声で、子供を見守るように話す。",
+    "v3_mascot": "小さくて元気なマスコットキャラクターの声。高めの声で、楽しそうに話す。",
+    "v4_genki_boy": "元気いっぱいの男の子の声優。明るくはつらつとした少年らしい声で、友達に話しかけるように楽しく話す。",
+    "v5_honwaka_obachan": "ほんわかと優しいおばあちゃんの声。ゆっくり温かく、孫に昔話を聞かせるように穏やかに話す。",
+    "v6_papa_narration": "落ち着いた若い男性の声。パパが絵本を読み聞かせるように、明るく穏やかで聞き取りやすく話す。",
+    "v7_chisana_onnanoko": "小さな女の子の声優。幼く可愛らしい声で、目を輝かせて発見を伝えるように無邪気に話す。"
+  },
+  "municipalities": [
+    {
+      "seq": 1,
+      "code": 47201,
+      "name": "那覇市",
+      "furigana": "なはし",
+      "pattern": "物語・名所",
+      "voice": "v5_honwaka_obachan",
+      "hold_text": "なはし",
+      "placed_text_tts": "むかしむかし、なはしには王様のお城、しゅりじょうがあったんだ。赤い瓦の屋根が、とっても大きいんだよ。",
+      "placed_text_original": "むかしむかし、那覇市には王様のお城、首里城があったんだ。赤い瓦の屋根が、とっても大きいんだよ。",
+      "hold_file": "01_v5_honwaka_obachan_hold.wav",
+      "placed_file": "01_v5_honwaka_obachan_placed.wav"
+    },
+    {
+      "seq": 2,
+      "code": 47205,
+      "name": "宜野湾市",
+      "furigana": "ぎのわんし",
+      "pattern": "体験・五感",
+      "voice": "v7_chisana_onnanoko",
+      "hold_text": "ぎのわんし",
+      "placed_text_tts": "ぎのわんしのトロピカルビーチは、波が静かで泳ぎやすい海。白い砂がさらさらしているよ。",
+      "placed_text_original": "宜野湾市のトロピカルビーチは、波が静かで泳ぎやすい海。白い砂がさらさらしているよ。",
+      "hold_file": "02_v7_chisana_onnanoko_hold.wav",
+      "placed_file": "02_v7_chisana_onnanoko_placed.wav"
+    },
+    {
+      "seq": 3,
+      "code": 47208,
+      "name": "浦添市",
+      "furigana": "うらそえし",
+      "pattern": "語呂・言葉",
+      "voice": "v1_genki_girl",
+      "hold_text": "うらそえし",
+      "placed_text_tts": "うらそえしは「てだこ」の町って呼ばれているよ。てだこは沖縄の言葉で、太陽の子のことなんだ。",
+      "placed_text_original": "浦添市は「てだこ」の町って呼ばれているよ。てだこは沖縄の言葉で、太陽の子のことなんだ。",
+      "hold_file": "03_v1_genki_girl_hold.wav",
+      "placed_file": "03_v1_genki_girl_placed.wav"
+    },
+    {
+      "seq": 4,
+      "code": 47209,
+      "name": "名護市",
+      "furigana": "なごし",
+      "pattern": "食べ物",
+      "voice": "v7_chisana_onnanoko",
+      "hold_text": "なごし",
+      "placed_text_tts": "なごしのパイナップルは、甘くていい香り。畑いっぱいに育つ、南の果物だよ。",
+      "placed_text_original": "名護市のパイナップルは、甘くていい香り。畑いっぱいに育つ、南の果物だよ。",
+      "hold_file": "04_v7_chisana_onnanoko_hold.wav",
+      "placed_file": "04_v7_chisana_onnanoko_placed.wav"
+    },
+    {
+      "seq": 5,
+      "code": 47210,
+      "name": "糸満市",
+      "furigana": "いとまんし",
+      "pattern": "暮らし・海",
+      "voice": "v4_genki_boy",
+      "hold_text": "いとまんし",
+      "placed_text_tts": "いとまんしは海の男の人、うみんちゅの町。サバニという木の船に乗って、魚をとりに行くんだ。",
+      "placed_text_original": "糸満市は海の男の人、海人の町。サバニという木の船に乗って、魚をとりに行くんだ。",
+      "hold_file": "05_v4_genki_boy_hold.wav",
+      "placed_file": "05_v4_genki_boy_placed.wav"
+    },
+    {
+      "seq": 6,
+      "code": 47211,
+      "name": "沖縄市",
+      "furigana": "おきなわし",
+      "pattern": "擬音・演じる",
+      "voice": "v1_genki_girl",
+      "hold_text": "おきなわし",
+      "placed_text_tts": "いやさーさー、はいや！おきなわしはエイサーの町。大きな太鼓をたたいて、みんなで踊るお祭りがあるよ。",
+      "placed_text_original": "いやさーさー、はいや！沖縄市はエイサーの町。大きな太鼓をたたいて、みんなで踊るお祭りがあるよ。",
+      "hold_file": "06_v1_genki_girl_hold.wav",
+      "placed_file": "06_v1_genki_girl_placed.wav"
+    },
+    {
+      "seq": 7,
+      "code": 47212,
+      "name": "豊見城市",
+      "furigana": "とみぐすくし",
+      "pattern": "体験・乗り物",
+      "voice": "v3_mascot",
+      "hold_text": "とみぐすくし",
+      "placed_text_tts": "とみぐすくしのせなが島では、飛行機が頭の上を飛んでいくのを、とっても近くで見られるよ。",
+      "placed_text_original": "豊見城市の瀬長島では、飛行機が頭の上を飛んでいくのを、とっても近くで見られるよ。",
+      "hold_file": "07_v3_mascot_hold.wav",
+      "placed_file": "07_v3_mascot_placed.wav"
+    },
+    {
+      "seq": 8,
+      "code": 47213,
+      "name": "うるま市",
+      "furigana": "うるまし",
+      "pattern": "驚きの事実",
+      "voice": "v6_papa_narration",
+      "hold_text": "うるまし",
+      "placed_text_tts": "うるましには、海の上をまっすぐ走る道路があるんだ。車に乗ると、両側が全部海なんだよ。",
+      "placed_text_original": "うるま市には、海の上をまっすぐ走る道路があるんだ。車に乗ると、両側が全部海なんだよ。",
+      "hold_file": "08_v6_papa_narration_hold.wav",
+      "placed_file": "08_v6_papa_narration_placed.wav"
+    },
+    {
+      "seq": 9,
+      "code": 47215,
+      "name": "南城市",
+      "furigana": "なんじょうし",
+      "pattern": "物語・伝説",
+      "voice": "v5_honwaka_obachan",
+      "hold_text": "なんじょうし",
+      "placed_text_tts": "むかしのお話では、なんじょうしのくだか島は、神様が降りてきた島なんだって。今も大切に守られているよ。",
+      "placed_text_original": "むかしのお話では、南城市の久高島は、神様が降りてきた島なんだって。今も大切に守られているよ。",
+      "hold_file": "09_v5_honwaka_obachan_hold.wav",
+      "placed_file": "09_v5_honwaka_obachan_placed.wav"
+    },
+    {
+      "seq": 10,
+      "code": 47301,
+      "name": "国頭村",
+      "furigana": "くにがみそん",
+      "pattern": "クイズ・動物",
+      "voice": "v4_genki_boy",
+      "hold_text": "くにがみそん",
+      "placed_text_tts": "クイズだよ。くにがみそんの森に住む、飛べない鳥はなーんだ？……ヤンバルクイナだよ。森の中をちょこちょこ歩くんだ。",
+      "placed_text_original": "クイズだよ。国頭村の森に住む、飛べない鳥はなーんだ？……ヤンバルクイナだよ。森の中をちょこちょこ歩くんだ。",
+      "hold_file": "10_v4_genki_boy_hold.wav",
+      "placed_file": "10_v4_genki_boy_placed.wav"
+    },
+    {
+      "seq": 11,
+      "code": 47302,
+      "name": "大宜味村",
+      "furigana": "おおぎみそん",
+      "pattern": "体験・五感",
+      "voice": "v7_chisana_onnanoko",
+      "hold_text": "おおぎみそん",
+      "placed_text_tts": "おおぎみそんのシークヮーサーをかじると、すっぱくて顔がくしゅっとなるよ。長生きのおじいちゃん、おばあちゃんがたくさん住む村なんだ。",
+      "placed_text_original": "大宜味村のシークヮーサーをかじると、すっぱくて顔がくしゅっとなるよ。長生きのおじいちゃん、おばあちゃんがたくさん住む村なんだ。",
+      "hold_file": "11_v7_chisana_onnanoko_hold.wav",
+      "placed_file": "11_v7_chisana_onnanoko_placed.wav"
+    },
+    {
+      "seq": 12,
+      "code": 47303,
+      "name": "東村",
+      "furigana": "ひがしそん",
+      "pattern": "自然",
+      "voice": "v2_yasashii_oneesan",
+      "hold_text": "ひがしそん",
+      "placed_text_tts": "ひがしそんでは春になると、山いっぱいにつつじの花が咲くよ。ピンクと赤の山になるんだ。",
+      "placed_text_original": "東村では春になると、山いっぱいにつつじの花が咲くよ。ピンクと赤の山になるんだ。",
+      "hold_file": "12_v2_yasashii_oneesan_hold.wav",
+      "placed_file": "12_v2_yasashii_oneesan_placed.wav"
+    },
+    {
+      "seq": 13,
+      "code": 47306,
+      "name": "今帰仁村",
+      "furigana": "なきじんそん",
+      "pattern": "驚きの事実",
+      "voice": "v6_papa_narration",
+      "hold_text": "なきじんそん",
+      "placed_text_tts": "なきじんそんの城跡では、1月に桜が咲くんだ。本州よりずっと早く、春が来るんだよ。",
+      "placed_text_original": "今帰仁村の城跡では、1月に桜が咲くんだ。本州よりずっと早く、春が来るんだよ。",
+      "hold_file": "13_v6_papa_narration_hold.wav",
+      "placed_file": "13_v6_papa_narration_placed.wav"
+    },
+    {
+      "seq": 14,
+      "code": 47308,
+      "name": "本部町",
+      "furigana": "もとぶちょう",
+      "pattern": "動物",
+      "voice": "v1_genki_girl",
+      "hold_text": "もとぶちょう",
+      "placed_text_tts": "もとぶちょうの水族館では、大きなジンベエザメがゆうゆう泳いでいるよ。世界で一番大きな魚なんだ。",
+      "placed_text_original": "本部町の水族館では、大きなジンベエザメがゆうゆう泳いでいるよ。世界で一番大きな魚なんだ。",
+      "hold_file": "14_v1_genki_girl_hold.wav",
+      "placed_file": "14_v1_genki_girl_placed.wav"
+    },
+    {
+      "seq": 15,
+      "code": 47311,
+      "name": "恩納村",
+      "furigana": "おんなそん",
+      "pattern": "名所・形",
+      "voice": "v3_mascot",
+      "hold_text": "おんなそん",
+      "placed_text_tts": "おんなそんのまんざもうの岩は、横から見るとゾウのお鼻みたいな形をしているよ。海の上に突き出ているんだ。",
+      "placed_text_original": "恩納村の万座毛の岩は、横から見るとゾウのお鼻みたいな形をしているよ。海の上に突き出ているんだ。",
+      "hold_file": "15_v3_mascot_hold.wav",
+      "placed_file": "15_v3_mascot_placed.wav"
+    },
+    {
+      "seq": 16,
+      "code": 47313,
+      "name": "宜野座村",
+      "furigana": "ぎのざそん",
+      "pattern": "暮らし",
+      "voice": "v4_genki_boy",
+      "hold_text": "ぎのざそん",
+      "placed_text_tts": "ぎのざそんでは冬になると、プロ野球の選手たちが練習に来るよ。大きなボールパークで汗を流すんだ。",
+      "placed_text_original": "宜野座村では冬になると、プロ野球の選手たちが練習に来るよ。大きなボールパークで汗を流すんだ。",
+      "hold_file": "16_v4_genki_boy_hold.wav",
+      "placed_file": "16_v4_genki_boy_placed.wav"
+    },
+    {
+      "seq": 17,
+      "code": 47314,
+      "name": "金武町",
+      "furigana": "きんちょう",
+      "pattern": "食べ物",
+      "voice": "v1_genki_girl",
+      "hold_text": "きんちょう",
+      "placed_text_tts": "きんちょうはタコライスが生まれた町だよ。ごはんの上にタコスの具をのせた、沖縄の人気ごはんだよ。",
+      "placed_text_original": "金武町はタコライスが生まれた町だよ。ごはんの上にタコスの具をのせた、沖縄の人気ごはんだよ。",
+      "hold_file": "17_v1_genki_girl_hold.wav",
+      "placed_file": "17_v1_genki_girl_placed.wav"
+    },
+    {
+      "seq": 18,
+      "code": 47324,
+      "name": "読谷村",
+      "furigana": "よみたんそん",
+      "pattern": "名所・自然",
+      "voice": "v2_yasashii_oneesan",
+      "hold_text": "よみたんそん",
+      "placed_text_tts": "よみたんそんのざんぱ岬には、白くて大きな灯台があるよ。海の風がびゅうびゅう吹く場所なんだ。",
+      "placed_text_original": "読谷村の残波岬には、白くて大きな灯台があるよ。海の風がびゅうびゅう吹く場所なんだ。",
+      "hold_file": "18_v2_yasashii_oneesan_hold.wav",
+      "placed_file": "18_v2_yasashii_oneesan_placed.wav"
+    },
+    {
+      "seq": 19,
+      "code": 47325,
+      "name": "嘉手納町",
+      "furigana": "かでなちょう",
+      "pattern": "体験・乗り物",
+      "voice": "v6_papa_narration",
+      "hold_text": "かでなちょう",
+      "placed_text_tts": "かでなちょうの道の駅からは、大きな飛行機が飛び立つところを見られるよ。ゴーっという音が体に響くんだ。",
+      "placed_text_original": "嘉手納町の道の駅からは、大きな飛行機が飛び立つところを見られるよ。ゴーっという音が体に響くんだ。",
+      "hold_file": "19_v6_papa_narration_hold.wav",
+      "placed_file": "19_v6_papa_narration_placed.wav"
+    },
+    {
+      "seq": 20,
+      "code": 47326,
+      "name": "北谷町",
+      "furigana": "ちゃたんちょう",
+      "pattern": "暮らし・町並み",
+      "voice": "v3_mascot",
+      "hold_text": "ちゃたんちょう",
+      "placed_text_tts": "ちゃたんちょうには、アメリカみたいなカラフルな町並みがあるよ。夜になると明かりがキラキラ光るんだ。",
+      "placed_text_original": "北谷町には、アメリカみたいなカラフルな町並みがあるよ。夜になると明かりがキラキラ光るんだ。",
+      "hold_file": "20_v3_mascot_hold.wav",
+      "placed_file": "20_v3_mascot_placed.wav"
+    },
+    {
+      "seq": 21,
+      "code": 47327,
+      "name": "北中城村",
+      "furigana": "きたなかぐすくそん",
+      "pattern": "物語・昔の暮らし",
+      "voice": "v5_honwaka_obachan",
+      "hold_text": "きたなかぐすくそん",
+      "placed_text_tts": "きたなかぐすくそんには、ずっと昔から残る大きなおうちがあるよ。強い風にも負けない作りなんだ。",
+      "placed_text_original": "北中城村には、ずっと昔から残る大きなおうちがあるよ。強い風にも負けない作りなんだ。",
+      "hold_file": "21_v5_honwaka_obachan_hold.wav",
+      "placed_file": "21_v5_honwaka_obachan_placed.wav"
+    },
+    {
+      "seq": 22,
+      "code": 47328,
+      "name": "中城村",
+      "furigana": "なかぐすくそん",
+      "pattern": "名所",
+      "voice": "v2_yasashii_oneesan",
+      "hold_text": "なかぐすくそん",
+      "placed_text_tts": "なかぐすくそんの丘には石のお城の跡があって、向こうの海まで見渡せるよ。",
+      "placed_text_original": "中城村の丘には石のお城の跡があって、向こうの海まで見渡せるよ。",
+      "hold_file": "22_v2_yasashii_oneesan_hold.wav",
+      "placed_file": "22_v2_yasashii_oneesan_placed.wav"
+    },
+    {
+      "seq": 23,
+      "code": 47329,
+      "name": "西原町",
+      "furigana": "にしはらちょう",
+      "pattern": "暮らし",
+      "voice": "v4_genki_boy",
+      "hold_text": "にしはらちょう",
+      "placed_text_tts": "にしはらちょうは学生さんの町。大きな大学があって、若い人がたくさん勉強しているよ。",
+      "placed_text_original": "西原町は学生さんの町。大きな大学があって、若い人がたくさん勉強しているよ。",
+      "hold_file": "23_v4_genki_boy_hold.wav",
+      "placed_file": "23_v4_genki_boy_placed.wav"
+    },
+    {
+      "seq": 24,
+      "code": 47348,
+      "name": "与那原町",
+      "furigana": "よなばるちょう",
+      "pattern": "演じる・祭り",
+      "voice": "v1_genki_girl",
+      "hold_text": "よなばるちょう",
+      "placed_text_tts": "よなばるちょうでは、大きな綱をたくさんの人で引っぱるお祭りがあるよ。よいしょ、よいしょと声を合わせるんだ。",
+      "placed_text_original": "与那原町では、大きな綱をたくさんの人で引っぱるお祭りがあるよ。よいしょ、よいしょと声を合わせるんだ。",
+      "hold_file": "24_v1_genki_girl_hold.wav",
+      "placed_file": "24_v1_genki_girl_placed.wav"
+    },
+    {
+      "seq": 25,
+      "code": 47350,
+      "name": "南風原町",
+      "furigana": "はえばるちょう",
+      "pattern": "職人・暮らし",
+      "voice": "v5_honwaka_obachan",
+      "hold_text": "はえばるちょう",
+      "placed_text_tts": "はえばるちょうでは、職人さんが糸を染めて、きれいな模様の布を織るよ。沖縄の昔からの技なんだ。",
+      "placed_text_original": "南風原町では、職人さんが糸を染めて、きれいな模様の布を織るよ。沖縄の昔からの技なんだ。",
+      "hold_file": "25_v5_honwaka_obachan_hold.wav",
+      "placed_file": "25_v5_honwaka_obachan_placed.wav"
+    },
+    {
+      "seq": 26,
+      "code": 47362,
+      "name": "八重瀬町",
+      "furigana": "やえせちょう",
+      "pattern": "物語・驚きの事実",
+      "voice": "v6_papa_narration",
+      "hold_text": "やえせちょう",
+      "placed_text_tts": "やえせちょうでは、ずっと昔に住んでいた人の骨が見つかったんだ。2万年くらい前の人だと言われているよ。",
+      "placed_text_original": "八重瀬町では、ずっと昔に住んでいた人の骨が見つかったんだ。2万年くらい前の人だと言われているよ。",
+      "hold_file": "26_v6_papa_narration_hold.wav",
+      "placed_file": "26_v6_papa_narration_placed.wav"
+    }
+  ],
+  "encouragements": [
+    {
+      "id": "enc01",
+      "voice": "v2_yasashii_oneesan",
+      "text": "だいじょうぶ、もう一回やってみよう！",
+      "file": "enc01_v2_yasashii_oneesan.wav"
+    },
+    {
+      "id": "enc02",
+      "voice": "v1_genki_girl",
+      "text": "おしい！もう少しだよ！",
+      "file": "enc02_v1_genki_girl.wav"
+    },
+    {
+      "id": "enc03",
+      "voice": "v3_mascot",
+      "text": "うーん、そこじゃないみたい。もう一回！",
+      "file": "enc03_v3_mascot.wav"
+    },
+    {
+      "id": "enc04",
+      "voice": "v6_papa_narration",
+      "text": "考えてえらいね。もう一回やってみよう！",
+      "file": "enc04_v6_papa_narration.wav"
+    },
+    {
+      "id": "enc05",
+      "voice": "v5_honwaka_obachan",
+      "text": "ゆっくりでいいよ、もう一回！",
+      "file": "enc05_v5_honwaka_obachan.wav"
+    }
+  ],
+  "complete_candidates": [
+    {
+      "label": "案A（推奨）",
+      "voice": "v1_genki_girl",
+      "text": "やった！沖縄本島が全部できたよ！すごい！",
+      "file": "complete_v1_genki_girl.wav"
+    },
+    {
+      "label": "案A（推奨）",
+      "voice": "v3_mascot",
+      "text": "やった！沖縄本島が全部できたよ！すごい！",
+      "file": "complete_v3_mascot.wav"
+    },
+    {
+      "label": "案B",
+      "voice": "v1_genki_girl",
+      "text": "全部はまったね！沖縄本島、完成だよ！",
+      "file": "complete_v1_genki_girl.wav"
+    },
+    {
+      "label": "案C",
+      "voice": "v7_chisana_onnanoko",
+      "text": "すごい、すごい！26の町と村、全部できたよ！",
+      "file": "complete_v7_chisana_onnanoko.wav"
+    }
+  ]
+}
