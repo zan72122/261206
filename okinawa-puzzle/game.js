@@ -1,5 +1,5 @@
 /*
- * 沖縄本島 市町村パズル（文字なし・音なし）
+ * 沖縄本島 市町村パズル（文字なし）
  *
  * 形状データ: data/okinawa_municipalities_simplified.geojson（26市町村）
  *   出典: 国土交通省 国土数値情報 行政区域データ（N03, 2024年1月1日時点, CC BY 4.0）
@@ -11,6 +11,9 @@
  *   - トレイのピースも全市町村で共通の縮尺（大きさの比が実際と同じ）。
  *     最大のピースがトレイ枠に収まる縮尺で、小さい市町村は小さいまま。
  *   - ピースを持つと地図と同じ縮尺になる。
+ *
+ * 音声（BRIEF2）は voice.js。ここからは場面ごとに呼ぶだけ:
+ *   持った → hold、はまった → placed、地図の違う場所で離した → 励まし、完成 → complete（紙吹雪と同時）。
  */
 (function () {
   'use strict';
@@ -62,6 +65,13 @@
   function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
   function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function now() { return performance.now(); }
+
+  // 音声（voice.js）。読み込めていない・失敗してもゲームは止めない
+  function voice(kind, id) {
+    var V = window.OkinawaVoice;
+    if (!V || typeof V[kind] !== 'function') return;
+    try { V[kind](id); } catch (err) { /* 無音で続行 */ }
+  }
 
   function shuffle(a) {
     for (var i = a.length - 1; i > 0; i--) {
@@ -484,6 +494,7 @@
     setTray(false);
     applyFloat();
     requestAnimationFrame(dragLoop);
+    voice('hold', p.id);
   }
 
   // 持ち上げ時: トレイの大きさ → 地図と同じ縮尺へ（指の位置を基準に）
@@ -536,6 +547,11 @@
       var cy = (d.fy + (0.5 - d.v) * p.bh * d.S - view.ty) / view.s;
       ok = Math.hypot(cx - p.bcx, cy - p.bcy) <= p.tol;
     }
+
+    // 音声: はまった → placed。地図の違う場所で離した → 励まし。
+    // トレイの場所（持ち上げ中は退いている）で離したのは戻しただけなので励まさない（日本版と同じ）。
+    if (ok) voice('placed', p.id);
+    else if (dropped && d.fy < L.trayTop) voice('miss');
 
     var X0 = d.X, Y0 = d.Y, sc0 = d.sc;
     if (ok) {
@@ -616,6 +632,7 @@
   function celebrate() {
     if (celebrated) return;
     celebrated = true;
+    voice('complete');
     var cv = document.createElement('canvas');
     cv.className = 'confetti';
     app.appendChild(cv);
