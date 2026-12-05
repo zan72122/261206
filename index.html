@@ -2,16 +2,66 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>261206</title>
 <style>
-  body { font-family: sans-serif; margin: 2rem; background: #f2f2f2; color: #222; }
-  a.game { display: block; max-width: 480px; margin: 1rem 0; padding: 1.2rem 1.4rem; background: #4aa80c; color: #fff; border-radius: 16px; text-decoration: none; font-size: 1.3rem; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: sans-serif;
+    background: #eef5e9;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Map-card grid: cards are appended as identical .card blocks.
+     auto-fit + minmax keeps each card large; with few cards they stretch
+     to fill the screen, with more cards they wrap into rows and the page
+     scrolls instead of the cards being crushed. */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-auto-rows: minmax(240px, 1fr);
+    gap: 18px;
+    padding: 18px;
+    min-height: 100dvh;
+  }
+  a.card {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border-radius: 24px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    padding: 16px;
+    text-decoration: none;
+    overflow: hidden;
+  }
+  a.card:active { transform: scale(0.98); }
+  a.card img {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+  a.card .label {
+    flex: 0 0 auto;
+    margin-top: 10px;
+    text-align: center;
+    font-size: 13px;
+    color: #777;
+  }
 </style>
 </head>
 <body>
-<h1>261206</h1>
-<a class="game" href="pref-puzzle/">都道府県パズル</a>
-<a class="game" href="okinawa-puzzle/">沖縄本島 市町村パズル</a>
+<div class="grid">
+  <!-- To add a game: copy one a.card block and change href, img src and label. -->
+  <a class="card" href="pref-puzzle/">
+    <img src="japan.svg" alt="日本地図パズル">
+    <span class="label">都道府県パズル</span>
+  </a>
+  <a class="card" href="okinawa-puzzle/">
+    <img src="okinawa.svg" alt="沖縄本島市町村パズル">
+    <span class="label">沖縄本島 市町村パズル</span>
+  </a>
+</div>
 </body>
 </html>
