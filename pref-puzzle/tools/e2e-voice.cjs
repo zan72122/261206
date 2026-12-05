@@ -9,6 +9,7 @@
 //      の2つをテスト側で上乗せし、指（タッチ）で全47県を実際にドラッグして、場面ごとの音・停止・ON/OFF・完成を見る
 //   B. ふつうの Chromium で HTTP 配信（公開ページ相当）: 全101本が読み込めるか、マウス操作、OFF のまま完成
 //   C. 音声ファイルが1本も読めない（通信を遮断）: それでもゲームが最後まで進むか
+// hold（持ったとき）は、指が動いてドラッグが始まった時点で鳴る（BRIEF4: 動かさずに離すタップは音フック。tools/e2e-hook.cjs）
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -121,6 +122,8 @@ async function open(browser, { url, ios = false, blockAudio = false }) {
       for (let i = 1; i <= steps; i++) { await h.touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }]); await sleep(16); }
     },
     async touchUp() { await h.touch('touchEnd', []); },
+    // 指を置いて少し動かす（ドラッグの始まり。ここで hold が鳴る）
+    async touchStartDrag(p) { await h.touchDown(p); await h.touchMoveTo(p, { x: p.x, y: p.y - 30 }, 3); },
     // 指でピースを運んで離す（指で持つとピースは TOUCH_LIFT だけ上に浮くので、そのぶん下で離す）
     async touchDrag(piece, to) {
       const lift = await api(() => PrefPuzzle.debug.touchLift);
@@ -176,15 +179,15 @@ const isEnc = (f) => FILES.enc.includes(f);
     check(btn.pressed === 'true' && (await h.vstate()).enabled, '既定は音声 ON');
     await h.page.screenshot({ path: path.join(outDir, 'voice-on.png'), clip: { x: 1266, y: 0, width: 100, height: 70 } });
 
-    // 1県目: 指を置いた瞬間はまだ鳴らせない → 離したときに解錠 → はまった音は鳴る
+    // 1県目: 指を置いて動かした瞬間（ドラッグの始まり）はまだ鳴らせない → 離したときに解錠 → はまった音は鳴る
     let tray = await h.trayReady();
     const p1 = tray[0];
     const t1 = await h.target(p1.id);
-    await h.touchDown(p1);
+    await h.touchStartDrag(p1);
     await sleep(120);
     let plays = await h.plays();
     const firstHold = plays.find((x) => x.src === FILES.hold[p1.id]);
-    check(firstHold && !firstHold.allowed && (await h.media()).every((m) => m.paused), `最初に指を置いた瞬間は鳴らない（iPad の制限どおり hold ${FILES.hold[p1.id]} は再生拒否）`);
+    check(firstHold && !firstHold.allowed && (await h.media()).every((m) => m.paused), `最初に指を置いて動かした瞬間は鳴らない（iPad の制限どおり hold ${FILES.hold[p1.id]} は再生拒否）`);
     await h.touchMoveTo(p1, { x: t1.x, y: t1.y + 28 });
     await sleep(170);
     await h.touchUp();
@@ -202,7 +205,7 @@ const isEnc = (f) => FILES.enc.includes(f);
     // 2県目: 持つと hold（再生中の placed は止まる）
     tray = await h.trayReady();
     const p2 = tray[0];
-    await h.touchDown(p2);
+    await h.touchStartDrag(p2);
     await sleep(250);
     media = await h.media();
     plays = await h.plays();
@@ -246,7 +249,8 @@ const isEnc = (f) => FILES.enc.includes(f);
     tray = await h.trayReady();
     p = tray.find((x) => x.id === p2.id);
     await h.touchDown(p);
-    await sleep(200);
+    await h.touchMoveTo(p, { x: p.x + 40, y: p.y - 10 }, 4);
+    await sleep(150);
     await h.touchUp();
     await h.waitIdle();
     check(!(await h.media())[0].paused, '（OFF の確認の前に hold が鳴っている）');
@@ -281,7 +285,7 @@ const isEnc = (f) => FILES.enc.includes(f);
       tray = await h.trayReady();
       p = tray[0];
       const t = await h.target(p.id);
-      await h.touchDown(p);
+      await h.touchStartDrag(p);
       await sleep(80);
       const hp = (await h.plays()).slice(-1)[0];
       await h.touchMoveTo(p, { x: t.x, y: t.y + 28 });
@@ -342,9 +346,10 @@ const isEnc = (f) => FILES.enc.includes(f);
     const p = tray[0];
     await h.page.mouse.move(p.x, p.y);
     await h.page.mouse.down();
+    await h.page.mouse.move(p.x, p.y - 30, { steps: 3 });
     await sleep(300);
     let media = await h.media();
-    check(media.length === 1 && media[0].src === FILES.hold[p.id] && !media[0].paused && media[0].time > 0.05, `マウスで持つと最初の1回目から hold が鳴る（${FILES.hold[p.id]}）`);
+    check(media.length === 1 && media[0].src === FILES.hold[p.id] && !media[0].paused && media[0].time > 0.05, `マウスで持って動かすと最初の1回目から hold が鳴る（${FILES.hold[p.id]}）`);
     await h.page.mouse.move(p.x - 300, p.y - 400, { steps: 5 });
     await h.page.mouse.up();
     await h.waitIdle();

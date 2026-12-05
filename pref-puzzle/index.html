@@ -156,11 +156,13 @@
     background: rgba(0, 0, 0, 0.28);
     touch-action: none;
     font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Segoe UI", Meiryo, sans-serif;
-    --cell: min(44px, calc((100vw - 96px) / 10), calc((100vh - 200px) / 10));
+    --cell: min(44px, calc((100vw - 96px) / 10), calc((100vh - 330px) / 10));
   }
   .level-panel {
     box-sizing: border-box;
     max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
     padding: 16px 18px 14px;
     border-radius: 16px;
     background: #ffffff;
@@ -233,6 +235,34 @@
     height: 12px;
     border-radius: 3px;
   }
+  /* 音フックの CC-BY 素材のクレジット（BRIEF4）: 表の下に小さく。表の幅は広げない */
+  .level-credits {
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #eeeeee;
+    font-size: 10px;
+    line-height: 1.4;
+    color: #a0a0a0;
+    text-align: left;
+  }
+  .credits-head {
+    margin-bottom: 2px;
+  }
+  .credits-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .credits-item {
+    overflow-wrap: anywhere;
+  }
+  .credits-pref {
+    margin-right: 4px;
+    color: #8a8a8a;
+  }
   .level-confirm {
     width: min(460px, calc(100vw - 24px));
   }
@@ -297,6 +327,7 @@
 <div id="safe-probe"></div>
 <script src="data/prefectures_simplified.js"></script>
 <script src="data/voice_files.js"></script>
+<script src="data/hook_credits.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/difficulty.js"></script>
 <script src="js/voice.js"></script>

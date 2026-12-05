@@ -11,8 +11,13 @@
 //       揃っていて、どれも空でない MP3 である
 //   - 難易度（js/difficulty.js）: 大きさの順位・地方の分け方が付録どおりで、L1〜99 のどの軸も
 //       レベルが上がって易しくならない（単調）、ズームと光が同時に効かない、出題順の偏りがレベルどおり
+//   - 音フック（BRIEF4）: hooks/ に hook_01〜47.mp3 がちょうど揃い、どれも空でない MP3。hooks_manifest.md が
+//       47県を1行ずつ（県名も一致）載せ、ライセンスは CC0 か CC-BY。data/hook_credits.js が manifest の
+//       CC-BY 素材と一致する
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import { build as buildHookCredits, parseManifest, MANIFEST as HOOK_MANIFEST } from './build-hook-credits.mjs';
 
 const require = createRequire(import.meta.url);
 const Geo = require('../js/geo.js');
@@ -88,6 +93,45 @@ if (voice) {
     const id3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33;
     const frame = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
     if (buf.length < 1024 || !(id3 || frame)) errors.push(`音声: ${f} が MP3 でないか空（${buf.length} bytes）`);
+  }
+}
+
+// 4b. 音フック（BRIEF4）
+const hookDir = new URL('../hooks/', import.meta.url);
+const hookFiles = readdirSync(hookDir).filter((f) => !f.startsWith('.')).sort();
+const hookWant = Array.from({ length: 47 }, (_, i) => `hook_${String(i + 1).padStart(2, '0')}.mp3`);
+let hookBytes = 0, hookRows = [];
+const hookHashes = new Map();
+{
+  const missing = hookWant.filter((f) => !hookFiles.includes(f)), extra = hookFiles.filter((f) => !hookWant.includes(f));
+  if (missing.length) errors.push('音フック: hooks/ にないファイル: ' + missing.join(', '));
+  if (extra.length) errors.push('音フック: hooks/ に余分なファイル: ' + extra.join(', '));
+  for (const f of hookWant.filter((x) => hookFiles.includes(x))) {
+    const buf = readFileSync(new URL(f, hookDir));
+    hookBytes += buf.length;
+    const id3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33;
+    const frame = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    if (buf.length < 1024 || !(id3 || frame)) errors.push(`音フック: ${f} が MP3 でないか空（${buf.length} bytes）`);
+    const h = createHash('sha1').update(buf).digest('hex');
+    if (hookHashes.has(h)) errors.push(`音フック: ${f} が ${hookHashes.get(h)} と同じ中身`);
+    hookHashes.set(h, f);
+  }
+  try {
+    hookRows = parseManifest(readFileSync(HOOK_MANIFEST, 'utf8'));
+    const codes = hookRows.map((x) => x.code);
+    if (codes.join() !== Array.from({ length: 47 }, (_, i) => i + 1).join()) errors.push('音フック: manifest が県コード 1〜47 を1行ずつ並べていない');
+    const names = new Map(geojson.features.map((f) => [Number(f.properties.id), f.properties.name_ja || '']));
+    for (const x of hookRows) {
+      const nm = names.get(x.code);
+      if (nm && !(nm === x.pref || nm.startsWith(x.pref) || x.pref.startsWith(nm))) errors.push(`音フック: manifest の県名が違う（${x.codeText} ${x.pref} / データは ${nm}）`);
+      if (!/^(CC0|CC-BY)$/.test(x.license)) errors.push(`音フック: ${x.pref} のライセンスが CC0/CC-BY でない（${x.license}）`);
+      if (!x.author || !x.title || !/^https:\/\//.test(x.url)) errors.push(`音フック: ${x.pref} の作者・タイトル・URL が欠けている`);
+    }
+    if (new Set(hookRows.map((x) => x.url)).size !== hookRows.length) errors.push('音フック: 同じ素材が2県で使われている');
+    const credits = readFileSync(new URL('../data/hook_credits.js', import.meta.url), 'utf8');
+    if (credits !== buildHookCredits()) errors.push('音フック: data/hook_credits.js が manifest と一致しない（node tools/build-hook-credits.mjs で作り直す）');
+  } catch (e) {
+    errors.push('音フック: ' + e.message);
   }
 }
 
@@ -184,6 +228,7 @@ console.table(r.rows.map((x) => ({
 const totalChecks = r.rows.reduce((s, x) => s + x.checks, 0);
 console.log(`features=${feats.length} points=${points} prefs=${r.count} judgeChecks=${totalChecks} scales=${scales.map((s) => s.toFixed(1)).join(',')}`);
 console.table(lvRows);
+console.log(`hooks: files=${hookFiles.length} (${(hookBytes / 1024 / 1024).toFixed(1)}MB) manifest=${hookRows.length} CC0=${hookRows.filter((x) => x.license === 'CC0').length} CC-BY=${hookRows.filter((x) => x.license === 'CC-BY').map((x) => x.pref).join('・')}`);
 if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
 
 if (errors.length) {
@@ -191,4 +236,4 @@ if (errors.length) {
   errors.forEach((e) => console.error(' - ' + e));
   process.exit(1);
 }
-console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）を確認しました');
+console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）を確認しました');
