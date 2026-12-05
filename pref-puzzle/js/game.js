@@ -19,6 +19,9 @@
  *   （data/hint_icons.js = hint_icons/icon_{コード}.svg）を、遠い県 → 近い県 → 正解の4隅 の順に1つずつ #fx に出す。
  *   どこに・どの順に出すかは hints.js（PrefHints）、いつ出すかはレベル帯ごとに difficulty.js の params().icons。
  *   ほかの易化（ズーム・光・トレイ・境界線）と一緒に、全レベルで効く。離す・はめる・持ち直すと消える。音声の ON/OFF とは無関係。
+ * - 県名のひらがな表示（BRIEF6）: ピースを持った（トレイのピースに触れた）とき と はまったとき に、kana.js（PrefKana）の
+ *   画面上部中央の帯へ県名だけをひらがなで出す。次のピースを持つまで出したまま（間違えて落としても最後に持った県のまま）。
+ *   新しい回を始めると消す。難易度とは連動せず、ON/OFF は「あ」ボタン（kana.js）。
  */
 (function () {
   'use strict';
@@ -32,6 +35,13 @@
     var V = window.PrefVoice;
     if (!V || typeof V[kind] !== 'function') return;
     try { V[kind](id); } catch (_) { /* 無音で続行 */ }
+  }
+
+  // 県名のひらがな表示（kana.js / BRIEF6）。読み込まれていなくても、例外が起きてもゲームは止めない
+  function kana(kind, id) {
+    var K = window.PrefKana;
+    if (!K || typeof K[kind] !== 'function') return;
+    try { K[kind](id); } catch (_) { /* 表示なしで続行 */ }
   }
 
   var COLORS = {
@@ -297,6 +307,7 @@
       x0: x, y0: y, slop: e.pointerType === 'mouse' ? TAP_SLOP.mouse : TAP_SLOP.other,
       dragging: false // 指が動くまではタップかドラッグか決めない
     };
+    kana('show', p.id); // 持った（触れて持ち上がった）ときに県名のひらがな。タップで音フックを聞くときも同じ
     dirty.tray = dirty.fx = true;
     schedule();
   }
@@ -379,6 +390,7 @@
     newlyPlaced.push(a.pref);
     flashes.push({ pref: a.pref, t0: t });
     voice('placed', a.pref.id);
+    kana('show', a.pref.id); // はまったときも県名のひらがな（次のピースを持つまで出したまま）
     dirty.map = dirty.tray = dirty.fx = true;
     var batchDone = game.batch.every(function (i) { return i.state === 'placed'; });
     if (batchDone) {
@@ -656,6 +668,7 @@
     pointers.clear();
     gesture = null;
     voice('stop');
+    kana('clear');
     lv.round = Lv.clampLevel(n);
     lv.pending = null;
     lv.saved = lv.round;
@@ -993,8 +1006,11 @@
     if (active) {
       var pose = active.phase === 'held' ? heldPose(t) : active.pose;
       var lifted = active.phase === 'held' ? 6 : active.phase === 'return' ? 4 : 0;
-      drawn = unite(drawn, drawPiece(c, active.pref, pose.x, pose.y, pose.s, lifted, 0));
+      var pb = drawPiece(c, active.pref, pose.x, pose.y, pose.s, lifted, 0);
+      drawn = unite(drawn, pb);
     }
+    // 持って動かしているピースが県名の帯（kana.js）にかかる間は、帯を薄くして下の地図を見せる
+    kana('dodge', active && active.phase === 'held' && active.dragging ? pb : null);
     if (confetti) { drawConfetti(c, t); drawn = [0, 0, L.W, L.H]; }
     fxPrev = drawn;
   }

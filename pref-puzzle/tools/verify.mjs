@@ -19,6 +19,9 @@
 //       15秒から4秒ごとで、4隅＝正解に接する県は60秒より前に出ない）。全47県 × 自動ズーム・全体表示・拡大の各表示 × 乱数で、
 //       正解の県には絶対に重ならない・正解の県のアイコンは出ない・近づきは遠い → 近いの順で正解に接する県を使わない・
 //       4隅は別々の県でそれぞれの隅の側にある・アイコン同士が大きく重ならない・大きさが上限と下限の間
+//   - 県名のひらがな（BRIEF6）: js/kana.js の表が BRIEF6.md「ひらがな表記」と47県すべて一致し、ひらがなだけで、
+//       接尾辞（けん・ふ・と）が付いていない（県名の漢字から「県・府・都」を除いた読みの表をそのまま使う）。
+//       index.html が kana.js を game.js より前に読み、「あ」ボタンと帯を置いている
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -29,6 +32,7 @@ const require = createRequire(import.meta.url);
 const Geo = require('../js/geo.js');
 const Lv = require('../js/difficulty.js');
 const Hints = require('../js/hints.js');
+const Kana = require('../js/kana.js');
 
 const errors = [];
 const geoText = readFileSync(new URL('../data/prefectures_simplified.geojson', import.meta.url), 'utf8');
@@ -318,6 +322,32 @@ let hintPlans = 0, hintIcons = 0;
   }
 }
 
+// 7. 県名のひらがな（BRIEF6）
+const kanaRows = [];
+{
+  const brief = readFileSync(new URL('../BRIEF6.md', import.meta.url), 'utf8');
+  const sec = brief.slice(brief.indexOf('## ひらがな表記'));
+  const table = {};
+  for (const mm of sec.matchAll(/(\d{2})([ぁ-ゖー]+)/g)) table[Number(mm[1])] = mm[2];
+  if (Object.keys(table).length !== 47) errors.push(`ひらがな: BRIEF6.md の表を47県分読めない（${Object.keys(table).length}）`);
+  const names = Object.fromEntries(feats.map((f) => [Number(f.properties.id), f.properties.name_ja]));
+  for (let id = 1; id <= 47; id++) {
+    const k = Kana.name(id);
+    kanaRows.push({ id, kana: k });
+    if (k !== table[id]) errors.push(`ひらがな: ${id} ${names[id]} が「${k}」（BRIEF6.md は「${table[id]}」）`);
+    if (!/^[ぁ-ゖー]+$/.test(k)) errors.push(`ひらがな: ${id} ${names[id]}「${k}」がひらがなだけでない`);
+    if (/けん$/.test(k) || (/[府都]$/.test(names[id]) && /(ふ|と)$/.test(k) && k !== 'きょうと')) errors.push(`ひらがな: ${id} ${names[id]}「${k}」に接尾辞が付いている`);
+  }
+  if (Object.keys(Kana.NAMES).length !== 47) errors.push(`ひらがな: js/kana.js の表が47県でない（${Object.keys(Kana.NAMES).length}）`);
+  if (Kana.name(0) !== '' || Kana.name(48) !== '') errors.push('ひらがな: 県コード以外に文字を返す');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const at = (src) => html.indexOf(`<script src="${src}"></script>`);
+  if (at('js/kana.js') < 0 || at('js/kana.js') > at('js/game.js')) errors.push('ひらがな: index.html が js/kana.js を game.js より前に読んでいない');
+  if (!/<button id="kana-toggle"[^>]*>あ<\/button>/.test(html)) errors.push('ひらがな: index.html に「あ」ボタン（#kana-toggle）がない');
+  if (!/<div id="kana-band" hidden>[\s\S]*?<\/div>\s*<canvas id="fx">/.test(html)) errors.push('ひらがな: 帯（#kana-band）が #fx のすぐ前にない');
+  if ((html.match(/<button /g) || []).length !== 3) errors.push('ひらがな: 固定UIのボタンが3個でない');
+}
+
 console.table(r.rows.map((x) => ({
   id: x.id, name: x.name, parts: x.parts, pieceParts: x.pieceParts, sizeKm: x.sizeKm,
   'tol km (min〜max)': `${x.tolKmMin}〜${x.tolKmMax}`, checks: x.checks, ok: x.ok,
@@ -327,6 +357,7 @@ console.log(`features=${feats.length} points=${points} prefs=${r.count} judgeChe
 console.table(lvRows);
 console.table(hintRows);
 console.log(`hint icons: plans=${hintPlans} icons=${hintIcons} (47県 × 8表示 × 3通り)`);
+console.log(`kana: ${kanaRows.map((x) => x.id + x.kana).join(' ')}`);
 console.log(`hooks: files=${hookFiles.length} (${(hookBytes / 1024 / 1024).toFixed(1)}MB) manifest=${hookRows.length} CC0=${hookRows.filter((x) => x.license === 'CC0').length} CC-BY=${hookRows.filter((x) => x.license === 'CC-BY').map((x) => x.pref).join('・')}`);
 if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
 
@@ -335,4 +366,4 @@ if (errors.length) {
   errors.forEach((e) => console.error(' - ' + e));
   process.exit(1);
 }
-console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・時刻）を確認しました');
+console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・時刻）・県名のひらがな（BRIEF6 の表）を確認しました');

@@ -12,7 +12,7 @@
 //       タップ（動かさずに離す）では出ない
 //   [D] 音声 OFF でもアイコンは同じように出る
 //   [E] 大きさ: 34〜64px。自動ズームでは県の大きさに合わせて変わり、全体表示では下限
-//   [F] 固定UIは音声ボタンとレベルのボタンの2個のまま。ページエラーなし
+//   [F] 固定UIは音声・ひらがな（BRIEF6）・レベルのボタンの3個のまま。ページエラーなし
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -342,8 +342,8 @@ async function bandTest(browser, level, shotName) {
     const H = await h.hints();
     const fs2 = H.icons.map((i) => i.size);
     check(Math.min(...fs2) >= 34 - 0.01 && Math.max(...fs2) <= 64 + 0.01, `全体表示（L50）: 大きさ ${Math.min(...fs2).toFixed(0)}〜${Math.max(...fs2).toFixed(0)}px（小さい県では下限 34px で少しはみ出す）`);
-    const ui = await h.api(() => ({ buttons: Array.from(document.querySelectorAll('button')).map((b) => b.id), text: document.body.innerText.replace(/\s+/g, '') }));
-    check(ui.buttons.join() === 'voice-toggle,level-toggle' && ui.text === 'Lv50', `アイコンが出ていても固定UIは音声ボタンとレベルのボタンの2個のまま（${ui.buttons.join(', ')}）`);
+    const ui = await h.api(() => ({ buttons: Array.from(document.querySelectorAll('button')).map((b) => b.id), text: document.body.innerText.replace(/\s+/g, ''), kana: PrefKana.name(PrefPuzzle.debug.held().id) }));
+    check(ui.buttons.join() === 'voice-toggle,kana-toggle,level-toggle' && ui.text === ui.kana + 'あLv50', `アイコンが出ていても固定UIは音声・ひらがな・レベルのボタンの3個のまま（${ui.buttons.join(', ')}／文字は県名のひらがな「${ui.kana}」と「あ」とLv50）`);
     await h.release();
     check(h.errors.length === 0, 'ページエラーなし');
     await h.context.close();

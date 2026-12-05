@@ -7,7 +7,7 @@
 //       続けてタップできる／OFF で止まり、OFF の間は鳴らない／全47県をタップして、どれもその県の hook
 //   [B] ふつうの Chromium・HTTP 配信（公開ページ相当、マウス）: 47本が読み込める、クリック・長押し・小さなぶれはタップ
 //   [C] タップでは難易度の介助（自動ズーム・ヒントの光・境界線）を始めない。ドラッグでは今まで通り
-//   [D] 固定UIは増えない。CC-BY 素材のクレジットがレベルを選ぶ表の下に小さく出る（hooks_manifest.md の内容）
+//   [D] 固定UIは増えない（音声・ひらがな（BRIEF6）・レベルの3個）。CC-BY 素材のクレジットがレベルを選ぶ表の下に小さく出る（hooks_manifest.md の内容）
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -479,7 +479,7 @@ const NAMES = {};
     for (const vp of [{ width: 1366, height: 1024, dpr: 2, label: 'iPad 横 1366×1024' }, { width: 1133, height: 744, dpr: 1, label: 'iPad mini 横 1133×744' }]) {
       const h = await open(browser, { url: fileUrl, level: 1, viewport: { width: vp.width, height: vp.height }, dpr: vp.dpr });
       const ui = await h.api(() => ({ buttons: Array.from(document.querySelectorAll('button')).map((b) => b.id), text: document.body.innerText.replace(/\s+/g, '') }));
-      check(ui.buttons.join() === 'voice-toggle,level-toggle' && ui.text === 'Lv1', `${vp.label}: 固定UIは音声ボタンとレベルのボタンの2個のまま（クレジットは常時は出さない）`);
+      check(ui.buttons.join() === 'voice-toggle,kana-toggle,level-toggle' && ui.text === 'あLv1', `${vp.label}: 固定UIは音声・ひらがな・レベルのボタンの3個のまま（クレジットは常時は出さない）`);
       await h.page.click('#level-toggle');
       await sleep(150);
       const c = await h.api(() => {

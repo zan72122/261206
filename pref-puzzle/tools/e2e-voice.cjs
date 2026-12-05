@@ -172,9 +172,9 @@ const isEnc = (f) => FILES.enc.includes(f);
     check(h.audioReqs.length === 0 && (await h.plays()).length === 0 && !(await h.vstate()).unlocked, 'ページを開いただけでは音声を読み込まず、再生もしない');
     const btn = await h.api(() => {
       const b = document.querySelectorAll('button'), r = b[0] && b[0].getBoundingClientRect();
-      return { n: b.length, id: b[0] && b[0].id, text: b[0] && b[0].innerText.trim(), pressed: b[0] && b[0].getAttribute('aria-pressed'), r: r && { x: r.x, y: r.y, w: r.width, h: r.height }, bodyText: document.body.innerText.trim() };
+      return { n: b.length, id: b[0] && b[0].id, text: b[0] && b[0].innerText.trim(), pressed: b[0] && b[0].getAttribute('aria-pressed'), r: r && { x: r.x, y: r.y, w: r.width, h: r.height }, bodyText: document.body.innerText.replace(/\s+/g, '') };
     });
-    check(btn.n === 2 && btn.id === 'voice-toggle' && btn.text === '' && btn.bodyText === 'Lv70', '固定UIは文字なしの音声ボタンと、レベルの数字ボタンの2個だけ');
+    check(btn.n === 3 && btn.id === 'voice-toggle' && btn.text === '' && btn.bodyText === 'あLv70', '固定UIは文字なしの音声ボタンと、ひらがなの「あ」ボタン・レベルの数字ボタンの3個だけ');
     check(btn.r.w <= 44 && btn.r.h <= 44 && btn.r.x > 1366 - 70 && btn.r.y < 30, `ボタンは右上の小さなアイコン（${btn.r.w}×${btn.r.h}px）`);
     check(btn.pressed === 'true' && (await h.vstate()).enabled, '既定は音声 ON');
     await h.page.screenshot({ path: path.join(outDir, 'voice-on.png'), clip: { x: 1266, y: 0, width: 100, height: 70 } });
