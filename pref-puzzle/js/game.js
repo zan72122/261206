@@ -10,6 +10,10 @@
  * 形状と吸着判定は geo.js（PrefGeo）。難易度（レベル1〜99）の中身は difficulty.js（PrefLevel）、
  * レベルの数字ボタンと選ぶ画面は level.js。ここでは各易化（自動ズーム・ヒントの光・トレイの数と出題順・
  * 境界線の表示）をゲームに当てはめ、レベルの保存と、クリアでの1段階アップを行う。
+ *
+ * タップとドラッグ（BRIEF4）: トレイのピースは触ったらすぐ指に付いて浮く（見た目は今まで通り）。
+ *   指が TAP_SLOP 以上動いたらドラッグの始まりで、県名ボイス（hold）と難易度の介助（自動ズーム・光・境界線）を始める。
+ *   動かさずに離したらタップで、ピースはトレイに戻り、その県の音フック（hook）を鳴らす（はめる判定・励ましはしない）。
  */
 (function () {
   'use strict';
@@ -40,6 +44,7 @@
   var MAX_DPR = 2;
   var MAX_CANVAS_PX = 16e6;  // iOS Safari の Canvas 1枚あたりの上限（約1677万px）より少し小さく
   var TOUCH_LIFT = 28;       // 指で持つときはピースを少し上に浮かせ、指で隠れないようにする[px]
+  var TAP_SLOP = { mouse: 5, other: 10 }; // 触った所からこれ以上動いたらドラッグ、動かさずに離したらタップ（BRIEF4）[px]
   var LIFT_MS = 150, SNAP_MS = 170, RETURN_MS = 280, FLASH_MS = 450;
   var POP_MS = 340, POP_STAGGER = 70, DEAL_DELAY = 260;
   var ZOOM_MIN = 0.85, ZOOM_MAX = 14; // 全体表示の倍率に対する比
@@ -265,7 +270,6 @@
   function grab(it, e) {
     pointers.clear();
     gesture = null;
-    viewAnim = null;
     if (e.pointerId >= 0) { try { stage.setPointerCapture(e.pointerId); } catch (_) { /* 合成イベント */ } }
     var p = it.pref, x = e.clientX, y = e.clientY;
     var s1 = view.s, k = s1 / it.ts, b = p.coreBox;
@@ -278,10 +282,28 @@
     active = {
       it: it, pref: p, pointerId: e.pointerId, phase: 'held', t0: now(), fx: x, fy: y, lift: lift,
       from: { dx: fromDx, dy: fromDy, s: it.ts },
-      to: { dx: toDx, dy: toDy, s: s1 }
+      to: { dx: toDx, dy: toDy, s: s1 },
+      x0: x, y0: y, slop: e.pointerType === 'mouse' ? TAP_SLOP.mouse : TAP_SLOP.other,
+      dragging: false // 指が動くまではタップかドラッグか決めない
     };
-    voice('hold', p.id);
-    beginSelection(p, active.t0);
+    dirty.tray = dirty.fx = true;
+    schedule();
+  }
+
+  // ドラッグが始まった（指が TAP_SLOP 以上動いた）: 県名ボイスと難易度の介助を始める
+  function startDrag(a) {
+    if (a.dragging) return;
+    a.dragging = true;
+    viewAnim = null;
+    voice('hold', a.pref.id);
+    beginSelection(a.pref, now());
+  }
+
+  // タップで戻っている途中のピースは、次に触ったときすぐトレイに戻す（続けてタップして音を聞けるように）
+  function settleTap() {
+    if (!active || active.phase !== 'return' || !active.tap) return;
+    active.it.state = 'tray';
+    active = null;
     dirty.tray = dirty.fx = true;
     schedule();
   }
@@ -296,16 +318,19 @@
     };
   }
 
-  // 指を離した: 近ければはめる、違えばトレイに戻す
+  // 指を離した: 近ければはめる、違えばトレイに戻す。動かさずに離した（タップ）ときはトレイに戻して音フックを鳴らす
   function release(cancelled) {
     var a = active, t = now(), pose = heldPose(t), ok = false;
-    var overMap = !cancelled && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
+    var tap = !cancelled && !a.dragging;
+    var overMap = !cancelled && a.dragging && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
     if (overMap) {
       var w = toWorld(pose.x, pose.y);
       ok = Geo.isSnap(a.pref, w[0], w[1], view.s);
     }
     if (overMap && !ok) voice('miss'); // 地図の違う場所で離した（トレイの上に戻しただけのときは鳴らさない）
-    endSelection(ok);
+    if (tap) voice('hook', a.pref.id); // タップ: その県の音フック（BRIEF4）
+    if (a.dragging) endSelection(ok);
+    a.tap = tap;
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
     a.start = pose;
@@ -933,7 +958,8 @@
     if (e.isPrimary && pointers.size) { pointers.clear(); gesture = null; }
     var x = e.clientX, y = e.clientY;
     if (y >= L.trayTop) {
-      // ピースを掴む（地図を操作中・ほかのピースが動いている間・完成後は掴まない）
+      // ピースを掴む（地図を操作中・ほかのピースが動いている間・完成後は掴まない。タップで戻っている途中のピースは待たない）
+      settleTap();
       if (active || game.done || pointers.size) return;
       var it = hitTray(x, y);
       if (it) grab(it, e);
@@ -949,6 +975,7 @@
 
   function onPointerMove(e) {
     if (active && active.phase === 'held' && e.pointerId === active.pointerId) {
+      if (!active.dragging && Math.hypot(e.clientX - active.x0, e.clientY - active.y0) >= active.slop) startDrag(active);
       active.fx = e.clientX;
       active.fy = e.clientY;
       dirty.fx = true;
@@ -1133,6 +1160,7 @@
         var it = game.batch.filter(function (i) { return i.state === 'tray' && now() >= i.popT0; })[0];
         if (!it) { await sleep(40); continue; }
         grab(it, { pointerId: -1, clientX: it.cx, clientY: it.cy, pointerType: 'mouse' });
+        startDrag(active);
         if (!stepMs && viewAnim) stepViewAnim(viewAnim.t0 + viewAnim.dur); // 待たないときは自動ズームを最後まで進める
         await sleep(stepMs);
         while (viewAnim) await sleep(16); // 自動ズームが終わるまで待つ
@@ -1164,6 +1192,9 @@
         return { x: sc[0], y: sc[1], inMap: sc[0] >= 0 && sc[0] <= L.W && sc[1] >= 0 && sc[1] < L.mapH, tolPx: Geo.snapTolerance(p, view.s) * view.s, sizePx: p.size * view.s };
       },
       isIdle: function () { return !active && !game.dealAt; },
+      // 持っているピース（タップかドラッグかが決まったか）
+      held: function () { return active && active.phase === 'held' ? { id: active.pref.id, dragging: active.dragging } : null; },
+      tapSlop: TAP_SLOP,
       // 難易度の当てはめ状況
       levelParams: function () { return lv.P; },
       zoomTarget: function (id) { return lv.P.zoom === null ? null : zoomTarget(id); },
