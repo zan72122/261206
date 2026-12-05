@@ -1,0 +1,363 @@
+{
+  "total_expected": 59,
+  "files": [
+    {
+      "file": "01_v5_honwaka_obachan_hold.wav",
+      "duration_sec": 1.6,
+      "bytes": 153678,
+      "ok": true
+    },
+    {
+      "file": "01_v5_honwaka_obachan_placed.wav",
+      "duration_sec": 12.4,
+      "bytes": 1190478,
+      "ok": true
+    },
+    {
+      "file": "02_v7_chisana_onnanoko_hold.wav",
+      "duration_sec": 1.48,
+      "bytes": 142158,
+      "ok": true
+    },
+    {
+      "file": "02_v7_chisana_onnanoko_placed.wav",
+      "duration_sec": 8.28,
+      "bytes": 794958,
+      "ok": true
+    },
+    {
+      "file": "03_v1_genki_girl_hold.wav",
+      "duration_sec": 1.52,
+      "bytes": 145998,
+      "ok": true
+    },
+    {
+      "file": "03_v1_genki_girl_placed.wav",
+      "duration_sec": 8.56,
+      "bytes": 821838,
+      "ok": true
+    },
+    {
+      "file": "04_v7_chisana_onnanoko_hold.wav",
+      "duration_sec": 1.36,
+      "bytes": 130638,
+      "ok": true
+    },
+    {
+      "file": "04_v7_chisana_onnanoko_placed.wav",
+      "duration_sec": 8.56,
+      "bytes": 821838,
+      "ok": true
+    },
+    {
+      "file": "05_v4_genki_boy_hold.wav",
+      "duration_sec": 1.4,
+      "bytes": 134478,
+      "ok": true
+    },
+    {
+      "file": "05_v4_genki_boy_placed.wav",
+      "duration_sec": 8.36,
+      "bytes": 802638,
+      "ok": true
+    },
+    {
+      "file": "06_v1_genki_girl_hold.wav",
+      "duration_sec": 1.48,
+      "bytes": 142158,
+      "ok": true
+    },
+    {
+      "file": "06_v1_genki_girl_placed.wav",
+      "duration_sec": 9.76,
+      "bytes": 937038,
+      "ok": true
+    },
+    {
+      "file": "07_v3_mascot_hold.wav",
+      "duration_sec": 1.64,
+      "bytes": 157518,
+      "ok": true
+    },
+    {
+      "file": "07_v3_mascot_placed.wav",
+      "duration_sec": 7.6,
+      "bytes": 729678,
+      "ok": true
+    },
+    {
+      "file": "08_v6_papa_narration_hold.wav",
+      "duration_sec": 1.4,
+      "bytes": 134478,
+      "ok": true
+    },
+    {
+      "file": "08_v6_papa_narration_placed.wav",
+      "duration_sec": 8.04,
+      "bytes": 771918,
+      "ok": true
+    },
+    {
+      "file": "09_v5_honwaka_obachan_hold.wav",
+      "duration_sec": 1.76,
+      "bytes": 169038,
+      "ok": true
+    },
+    {
+      "file": "09_v5_honwaka_obachan_placed.wav",
+      "duration_sec": 11.0,
+      "bytes": 1056078,
+      "ok": true
+    },
+    {
+      "file": "10_v4_genki_boy_hold.wav",
+      "duration_sec": 1.44,
+      "bytes": 138318,
+      "ok": true
+    },
+    {
+      "file": "10_v4_genki_boy_placed.wav",
+      "duration_sec": 10.44,
+      "bytes": 1002318,
+      "ok": true
+    },
+    {
+      "file": "11_v7_chisana_onnanoko_hold.wav",
+      "duration_sec": 1.92,
+      "bytes": 184398,
+      "ok": true
+    },
+    {
+      "file": "11_v7_chisana_onnanoko_placed.wav",
+      "duration_sec": 11.56,
+      "bytes": 1109838,
+      "ok": true
+    },
+    {
+      "file": "12_v2_yasashii_oneesan_hold.wav",
+      "duration_sec": 1.48,
+      "bytes": 142158,
+      "ok": true
+    },
+    {
+      "file": "12_v2_yasashii_oneesan_placed.wav",
+      "duration_sec": 7.52,
+      "bytes": 721998,
+      "ok": true
+    },
+    {
+      "file": "13_v6_papa_narration_hold.wav",
+      "duration_sec": 1.68,
+      "bytes": 161358,
+      "ok": true
+    },
+    {
+      "file": "13_v6_papa_narration_placed.wav",
+      "duration_sec": 8.0,
+      "bytes": 768078,
+      "ok": true
+    },
+    {
+      "file": "14_v1_genki_girl_hold.wav",
+      "duration_sec": 1.4,
+      "bytes": 134478,
+      "ok": true
+    },
+    {
+      "file": "14_v1_genki_girl_placed.wav",
+      "duration_sec": 9.0,
+      "bytes": 864078,
+      "ok": true
+    },
+    {
+      "file": "15_v3_mascot_hold.wav",
+      "duration_sec": 1.44,
+      "bytes": 138318,
+      "ok": true
+    },
+    {
+      "file": "15_v3_mascot_placed.wav",
+      "duration_sec": 9.6,
+      "bytes": 921678,
+      "ok": true
+    },
+    {
+      "file": "16_v4_genki_boy_hold.wav",
+      "duration_sec": 1.4,
+      "bytes": 134478,
+      "ok": true
+    },
+    {
+      "file": "16_v4_genki_boy_placed.wav",
+      "duration_sec": 7.92,
+      "bytes": 760398,
+      "ok": true
+    },
+    {
+      "file": "17_v1_genki_girl_hold.wav",
+      "duration_sec": 1.44,
+      "bytes": 138318,
+      "ok": true
+    },
+    {
+      "file": "17_v1_genki_girl_placed.wav",
+      "duration_sec": 8.84,
+      "bytes": 848718,
+      "ok": true
+    },
+    {
+      "file": "18_v2_yasashii_oneesan_hold.wav",
+      "duration_sec": 1.6,
+      "bytes": 153678,
+      "ok": true
+    },
+    {
+      "file": "18_v2_yasashii_oneesan_placed.wav",
+      "duration_sec": 8.2,
+      "bytes": 787278,
+      "ok": true
+    },
+    {
+      "file": "19_v6_papa_narration_hold.wav",
+      "duration_sec": 1.56,
+      "bytes": 149838,
+      "ok": true
+    },
+    {
+      "file": "19_v6_papa_narration_placed.wav",
+      "duration_sec": 8.44,
+      "bytes": 810318,
+      "ok": true
+    },
+    {
+      "file": "20_v3_mascot_hold.wav",
+      "duration_sec": 1.48,
+      "bytes": 142158,
+      "ok": true
+    },
+    {
+      "file": "20_v3_mascot_placed.wav",
+      "duration_sec": 8.32,
+      "bytes": 798798,
+      "ok": true
+    },
+    {
+      "file": "21_v5_honwaka_obachan_hold.wav",
+      "duration_sec": 3.08,
+      "bytes": 295758,
+      "ok": true
+    },
+    {
+      "file": "21_v5_honwaka_obachan_placed.wav",
+      "duration_sec": 9.76,
+      "bytes": 937038,
+      "ok": true
+    },
+    {
+      "file": "22_v2_yasashii_oneesan_hold.wav",
+      "duration_sec": 2.0,
+      "bytes": 192078,
+      "ok": true
+    },
+    {
+      "file": "22_v2_yasashii_oneesan_placed.wav",
+      "duration_sec": 6.8,
+      "bytes": 652878,
+      "ok": true
+    },
+    {
+      "file": "23_v4_genki_boy_hold.wav",
+      "duration_sec": 1.56,
+      "bytes": 149838,
+      "ok": true
+    },
+    {
+      "file": "23_v4_genki_boy_placed.wav",
+      "duration_sec": 7.4,
+      "bytes": 710478,
+      "ok": true
+    },
+    {
+      "file": "24_v1_genki_girl_hold.wav",
+      "duration_sec": 1.64,
+      "bytes": 157518,
+      "ok": true
+    },
+    {
+      "file": "24_v1_genki_girl_placed.wav",
+      "duration_sec": 9.4,
+      "bytes": 902478,
+      "ok": true
+    },
+    {
+      "file": "25_v5_honwaka_obachan_hold.wav",
+      "duration_sec": 2.04,
+      "bytes": 195918,
+      "ok": true
+    },
+    {
+      "file": "25_v5_honwaka_obachan_placed.wav",
+      "duration_sec": 10.52,
+      "bytes": 1009998,
+      "ok": true
+    },
+    {
+      "file": "26_v6_papa_narration_hold.wav",
+      "duration_sec": 1.6,
+      "bytes": 153678,
+      "ok": true
+    },
+    {
+      "file": "26_v6_papa_narration_placed.wav",
+      "duration_sec": 8.24,
+      "bytes": 791118,
+      "ok": true
+    },
+    {
+      "file": "enc01_v2_yasashii_oneesan.wav",
+      "duration_sec": 3.4,
+      "bytes": 326478,
+      "ok": true
+    },
+    {
+      "file": "enc02_v1_genki_girl.wav",
+      "duration_sec": 2.68,
+      "bytes": 257358,
+      "ok": true
+    },
+    {
+      "file": "enc03_v3_mascot.wav",
+      "duration_sec": 4.04,
+      "bytes": 387918,
+      "ok": true
+    },
+    {
+      "file": "enc04_v6_papa_narration.wav",
+      "duration_sec": 3.72,
+      "bytes": 357198,
+      "ok": true
+    },
+    {
+      "file": "enc05_v5_honwaka_obachan.wav",
+      "duration_sec": 3.12,
+      "bytes": 299598,
+      "ok": true
+    },
+    {
+      "file": "complete_v1_genki_girl.wav",
+      "duration_sec": 5.0,
+      "bytes": 480078,
+      "ok": true
+    },
+    {
+      "file": "complete_v3_mascot.wav",
+      "duration_sec": 5.08,
+      "bytes": 487758,
+      "ok": true
+    }
+  ],
+  "missing": [],
+  "bad": [],
+  "verified_ok": 59,
+  "mp3_total_bytes": 2445087
+}
