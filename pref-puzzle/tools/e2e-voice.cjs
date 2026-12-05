@@ -84,6 +84,8 @@ function instrument(opts) {
 
 async function open(browser, { url, ios = false, blockAudio = false }) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 1, hasTouch: true });
+  // 基本の遊び（トレイ4県・ズームやヒントなし）のレベルで確かめる（BRIEF3 の難易度。tools/e2e.cjs と同じ）
+  await context.addInitScript(() => { localStorage.setItem('pref-puzzle-level', '70'); });
   await context.addInitScript(instrument, { ios });
   const page = await context.newPage();
   const errors = [], audioReqs = [], outside = [];
@@ -169,7 +171,7 @@ const isEnc = (f) => FILES.enc.includes(f);
       const b = document.querySelectorAll('button'), r = b[0] && b[0].getBoundingClientRect();
       return { n: b.length, id: b[0] && b[0].id, text: b[0] && b[0].innerText.trim(), pressed: b[0] && b[0].getAttribute('aria-pressed'), r: r && { x: r.x, y: r.y, w: r.width, h: r.height }, bodyText: document.body.innerText.trim() };
     });
-    check(btn.n === 1 && btn.id === 'voice-toggle' && btn.text === '' && btn.bodyText === '', '固定UIは文字なしの音声ボタン1個だけ');
+    check(btn.n === 2 && btn.id === 'voice-toggle' && btn.text === '' && btn.bodyText === 'Lv70', '固定UIは文字なしの音声ボタンと、レベルの数字ボタンの2個だけ');
     check(btn.r.w <= 44 && btn.r.h <= 44 && btn.r.x > 1366 - 70 && btn.r.y < 30, `ボタンは右上の小さなアイコン（${btn.r.w}×${btn.r.h}px）`);
     check(btn.pressed === 'true' && (await h.vstate()).enabled, '既定は音声 ON');
     await h.page.screenshot({ path: path.join(outDir, 'voice-on.png'), clip: { x: 1266, y: 0, width: 100, height: 70 } });

@@ -181,6 +181,88 @@
     return Math.hypot(x - pref.center[0], y - pref.center[1]) <= snapTolerance(pref, scale);
   }
 
+  /*
+   * 県の輪郭を「海岸線」と「県境」に分ける（難易度で境界線を隠すときに使う）。
+   * 簡略化データでは隣り合う県の境界が完全には重ならず、ところどころ最大 0.03 程度の細い隙間・重なりがある。
+   * 辺の両端と中点がどれも他の県の輪郭から eps 以内なら県境、それ以外を海岸線とする。
+   * 県境の辺には、隣の県の輪郭とのずれ（隙間の幅の目安）を GAP_STEPS の段階で付ける。
+   * 返り値: { coast: [折れ線], inner: [{ gap, line: 折れ線 }] }。折れ線は [x0, y0, x1, y1, ...]。
+   */
+  var GAP_STEPS = [0.002, 0.006, 0.012, 0.02, 0.035];
+  function splitBorders(world, eps) {
+    eps = eps || 0.03;
+    var CELL = 0.1, grid = {};
+    function key(i, j) { return i + ',' + j; }
+    // 全県の辺を格子に登録する
+    world.prefs.forEach(function (p) {
+      p.parts.forEach(function (part) {
+        part.rings.forEach(function (r) {
+          var n = r.length / 2;
+          for (var i = 0; i < n; i++) {
+            var j = (i + 1) % n, x0 = r[2 * i], y0 = r[2 * i + 1], x1 = r[2 * j], y1 = r[2 * j + 1];
+            var s = { id: p.id, x0: x0, y0: y0, x1: x1, y1: y1 };
+            var i0 = Math.floor((Math.min(x0, x1) - eps) / CELL), i1 = Math.floor((Math.max(x0, x1) + eps) / CELL);
+            var j0 = Math.floor((Math.min(y0, y1) - eps) / CELL), j1 = Math.floor((Math.max(y0, y1) + eps) / CELL);
+            for (var a = i0; a <= i1; a++) for (var b = j0; b <= j1; b++) (grid[key(a, b)] = grid[key(a, b)] || []).push(s);
+          }
+        });
+      });
+    });
+    function segDist(px, py, s) {
+      var dx = s.x1 - s.x0, dy = s.y1 - s.y0, L2 = dx * dx + dy * dy;
+      var t = L2 ? ((px - s.x0) * dx + (py - s.y0) * dy) / L2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      return Math.hypot(px - (s.x0 + t * dx), py - (s.y0 + t * dy));
+    }
+    // (x, y) から他の県の輪郭までの距離（eps より遠ければ Infinity）
+    function otherDist(id, x, y) {
+      var list = grid[key(Math.floor(x / CELL), Math.floor(y / CELL))], best = Infinity;
+      if (!list) return best;
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].id === id) continue;
+        var d = segDist(x, y, list[k]);
+        if (d < best) best = d;
+      }
+      return best <= eps ? best : Infinity;
+    }
+    var coast = [], inner = [];
+    world.prefs.forEach(function (p) {
+      p.parts.forEach(function (part) {
+        part.rings.forEach(function (r) {
+          var n = r.length / 2, d = new Array(n), i;
+          for (i = 0; i < n; i++) d[i] = otherDist(p.id, r[2 * i], r[2 * i + 1]);
+          // 辺 i（頂点 i → i+1）の種類: -1 = 海岸線、0 以上 = 県境（GAP_STEPS の段階）
+          var kind = new Array(n);
+          for (i = 0; i < n; i++) {
+            var j = (i + 1) % n, g = Math.max(d[i], d[j]);
+            if (g !== Infinity) g = Math.max(g, otherDist(p.id, (r[2 * i] + r[2 * j]) / 2, (r[2 * i + 1] + r[2 * j + 1]) / 2));
+            if (g === Infinity) kind[i] = -1;
+            else { var st = 0; while (st < GAP_STEPS.length - 1 && g > GAP_STEPS[st]) st++; kind[i] = st; }
+          }
+          // 同じ種類の辺をつないで折れ線にする（輪の途中から始めて、つなぎ目が切れないように）
+          var start = 0;
+          for (i = 0; i < n; i++) if (kind[i] !== kind[(i + n - 1) % n]) { start = i; break; }
+          var line = null, lineKind = null;
+          for (var c = 0; c < n; c++) {
+            var e = (start + c) % n, f = (e + 1) % n;
+            if (lineKind !== kind[e]) {
+              if (line) flush(line, lineKind);
+              line = [r[2 * e], r[2 * e + 1]];
+              lineKind = kind[e];
+            }
+            line.push(r[2 * f], r[2 * f + 1]);
+          }
+          if (line) flush(line, lineKind);
+        });
+      });
+    });
+    function flush(line, k) {
+      if (k < 0) coast.push(line);
+      else inner.push({ gap: GAP_STEPS[k], line: line });
+    }
+    return { coast: coast, inner: inner };
+  }
+
   // 画面 W×H（地図部分）に fitBox を収める倍率
   function fitScale(world, W, H, pad) {
     var b = world.fitBox;
@@ -258,6 +340,7 @@
     snapTolerance: snapTolerance,
     isSnap: isSnap,
     fitScale: fitScale,
+    splitBorders: splitBorders,
     selfTest: selfTest,
     SNAP: SNAP,
     CORE: CORE

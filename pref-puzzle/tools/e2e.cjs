@@ -3,9 +3,12 @@
 //   node tools/e2e.cjs [スクリーンショットの出力先]
 //
 // Playwright が必要（npm i -D playwright && npx playwright install chromium）。
-// iPad 横画面（1366×1024、Retina）相当で index.html を file:// で直接開き、次を確認する:
-//   - 外部リソースへのアクセスがない／コンソールエラーがない／画面に文字がない
-//   - 固定UIは音声ON/OFFボタン1個だけ／ページを開いただけでは音を出さない（場面ごとの音声は tools/e2e-voice.cjs）
+// iPad 横画面（1366×1024、Retina）相当で index.html を file:// で直接開き、次を確認する。
+// 基本の遊びを確かめるため、易化の入らないレベル 70（トレイ4県・ヒントなし・境界線あり。BRIEF3 の難易度で
+// ズーム・光・まとめ・数の易化を外し終え、境界線はまだ常に見えている）を保存した状態で開く
+// （難易度ごとの確認は tools/e2e-level.cjs）:
+//   - 外部リソースへのアクセスがない／コンソールエラーがない／画面の文字はレベルの数字だけ
+//   - 固定UIは音声ON/OFFとレベルのボタン2個だけ／ページを開いただけでは音を出さない（場面ごとの音声は tools/e2e-voice.cjs）
 //   - トレイは 4県ずつ（最後は3県）、順番は毎回ランダム
 //   - 違う場所・トレイ上で離すとトレイに戻る、隣の県の位置でもはまらない
 //   - ピースを持っている間は地図が動かない（ドラッグ・ホイール・2本目の指）
@@ -29,10 +32,12 @@ function check(cond, msg) {
   else { failures++; console.log('  NG   ' + msg); }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LEVEL = 70;
 
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 2, hasTouch: true });
+  await context.addInitScript((lv) => { localStorage.setItem('pref-puzzle-level', String(lv)); }, LEVEL);
   // 音を出す API が使われたら記録する（ページを開いただけでは 0 のはず）
   await context.addInitScript(() => {
     window.__soundCalls = 0;
@@ -112,9 +117,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('\n[画面と素材]');
   const self = await api(() => { const r = PrefPuzzle.selfTest(); return { ok: r.ok, errors: r.errors, count: r.count, minTol: Math.min(...r.rows.map((x) => x.tolPxAtFit)) }; });
   check(self.ok && self.count === 47, `selfTest: 47県のデータ・判定・全体表示での正解位置 OK（全体表示での最小許容 ${self.minTol}px）` + (self.ok ? '' : ' ' + self.errors.join('; ')));
-  check((await api(() => document.body.innerText.trim())) === '', '画面に文字がない');
+  check((await api(() => document.body.innerText.trim())) === 'Lv' + LEVEL && (await status()).level === LEVEL, `画面の文字はレベルの数字（Lv${LEVEL}）だけ`);
   check((await api(() => document.querySelectorAll('img,audio,video,input,iframe').length)) === 0, '画像・音声・入力要素がない');
-  check((await api(() => Array.from(document.querySelectorAll('button')).map((b) => b.id).join())) === 'voice-toggle', '固定UIは音声ON/OFFボタン1個だけ');
+  check((await api(() => Array.from(document.querySelectorAll('button')).map((b) => b.id).join())) === 'voice-toggle,level-toggle', '固定UIは音声ON/OFFとレベルのボタン2個だけ');
   check((await api(() => window.__soundCalls)) === 0, 'ページを開いただけでは音を出さない');
   check(new Set(order1).size === 47 && order1.length === 47, '出題順は47県を1回ずつ');
   let tray = await trayReady();
@@ -269,7 +274,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const vEnd = await view();
   await zoomWheel(700, 400, 2);
   check((await view()).s > vEnd.s, '完成後も地図を拡大して見られる');
-  check((await api(() => document.body.innerText.trim())) === '', '完成後も画面に文字がない');
+  check((await api(() => document.body.innerText.trim())) === 'Lv' + (LEVEL + 1), `完成後の文字は次のレベルの数字（Lv${LEVEL + 1}）だけ`);
 
   console.log('\n[その他]');
   await page.reload();

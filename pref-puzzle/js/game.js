@@ -7,12 +7,15 @@
  *            指を止めた／離したとき、ずれが大きくなったときだけ描き直す。
  *   #tray … 下部トレイ（4県ずつ）。配り直し・出し入れのときだけ描き直す
  *   #fx   … 持っているピース、はまった瞬間の光、紙吹雪。前回描いた範囲だけ消して描く
- * 形状と吸着判定は geo.js（PrefGeo）。
+ * 形状と吸着判定は geo.js（PrefGeo）。難易度（レベル1〜99）の中身は difficulty.js（PrefLevel）、
+ * レベルの数字ボタンと選ぶ画面は level.js。ここでは各易化（自動ズーム・ヒントの光・トレイの数と出題順・
+ * 境界線の表示）をゲームに当てはめ、レベルの保存と、クリアでの1段階アップを行う。
  */
 (function () {
   'use strict';
 
   var Geo = window.PrefGeo;
+  var Lv = window.PrefLevel;
 
   // 音声（voice.js / BRIEF2）。読み込まれていなくても、例外が起きてもゲームは止めない
   function voice(kind, id) {
@@ -34,7 +37,6 @@
   };
   var CONFETTI_COLORS = ['#ff4d4d', '#ffb400', '#3fa9f5', '#ff7ac6', '#8e5cf7', '#2ec4b6', '#ff8c1a', '#ffe14d', '#5fd35f'];
 
-  var BATCH = 4;             // トレイに一度に出す数
   var MAX_DPR = 2;
   var MAX_CANVAS_PX = 16e6;  // iOS Safari の Canvas 1枚あたりの上限（約1677万px）より少し小さく
   var TOUCH_LIFT = 28;       // 指で持つときはピースを少し上に浮かせ、指で隠れないようにする[px]
@@ -45,6 +47,10 @@
   var REST_MS = 120;         // 操作がこの時間止まったら地図をくっきり描き直す
   var STALE_MS = 100;        // 操作中に描き直すときの最短間隔
   var STALE_K = [0.8, 1.3];  // 描いたときとの拡大率の比がこの範囲を外れたら描き直す
+  // 難易度（BRIEF3）
+  var LEVEL_KEY = 'pref-puzzle-level';
+  var ZOOM_IN_MS = 380, ZOOM_BACK_MS = 450; // 自動ズームで寄る／元の表示へ戻る時間
+  var GLOW_COLOR = '#fff7cc', GLOW_IN_MS = 150, GLOW_OUT_MS = 150;
 
   var stage = document.getElementById('stage');
   var mapCanvas = document.getElementById('map');
@@ -59,7 +65,7 @@
   var L = { W: 0, H: 0, dpr: 1, M: 0, mapH: 0, trayTop: 0, trayH: 0, lineH: 6, barH: 12, bodyTop: 0, bodyH: 0 };
   var view = { s: 1, tx: 0, ty: 0, fitS: 0 };
   var mapR = { s: 0, tx: 0, ty: 0, at: 0, transform: '' }; // 地図キャンバスを描いたときの view
-  var game = { order: [], next: 0, batch: [], placed: 0, done: false, dealAt: 0 };
+  var game = { order: [], next: 0, batch: [], batchSize: 4, placed: 0, done: false, dealAt: 0 };
   var active = null;     // 持っている／動いているピース
   var viewAnim = null;   // 完成時に全体表示へ戻す動き
   var flashes = [];
@@ -72,6 +78,15 @@
   var lastInputAt = 0;
   var lastPointerType = '';
   var raf = 0;
+  // 難易度: round = 今の回のレベル、pending = 途中で「続ける」を選んで予約した次の回のレベル、
+  // saved = 保存してあるレベル（次にページを開いたときの回のレベル。クリアすると次のレベルになる）
+  var lv = { round: 1, pending: null, saved: 1, P: null };
+  var levelListeners = [];
+  var zoomHome = null;    // 自動ズームする前の表示（選択が終わったらここへ戻す）
+  var glow = null;        // ヒントの光
+  var selBorders = null;  // 持っている間だけ境界線を描く県（{ all: true } または { ids: {id: true} }）
+  var mapForce = false;   // 境界線の描き方が変わったので地図を描き直す
+  var landPath = null, halfPaths = {}, halfBoxes = {};
 
   var resolveReady;
   var ready = new Promise(function (r) { resolveReady = r; });
@@ -86,14 +101,6 @@
   function toScreen(x, y) { return [x * view.s + view.tx, y * view.s + view.ty]; }
   function toWorld(sx, sy) { return [(sx - view.tx) / view.s, (sy - view.ty) / view.s]; }
   function toWorldWith(v, sx, sy) { return [(sx - v.tx) / v.s, (sy - v.ty) / v.s]; }
-
-  function shuffle(a) {
-    for (var i = a.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
-      var t = a[i]; a[i] = a[j]; a[j] = t;
-    }
-    return a;
-  }
 
   function toPath(parts) {
     var path = new Path2D();
@@ -156,7 +163,7 @@
   function layoutSlots() {
     var items = game.batch, n = items.length;
     if (!n) return;
-    var cellW = Math.min(L.W / BATCH, 360);
+    var cellW = Math.min(L.W / game.batchSize, 360);
     var x0 = (L.W - n * cellW) / 2;
     var padX = Math.min(28, cellW * 0.1), padY = Math.min(16, L.bodyH * 0.1);
     var boxW = cellW - 2 * padX, boxH = L.bodyH - 2 * padY;
@@ -214,6 +221,8 @@
       viewAnim = null;
       view.s = fit.s; view.tx = fit.tx; view.ty = fit.ty;
     } else {
+      viewAnim = null;
+      zoomHome = null; // 画面サイズが変わったら、自動ズーム前の表示には戻さない
       view.s = fit.s * rel;
       view.tx = L.W / 2 - c[0] * view.s;
       view.ty = L.mapH / 2 - c[1] * view.s;
@@ -228,6 +237,7 @@
     if (!active) return;
     var a = active;
     active = null;
+    clearSelection();
     if (a.phase === 'snap') finishPlace(a, now());
     else a.it.state = 'tray';
     dirty.tray = dirty.fx = true;
@@ -235,7 +245,7 @@
 
   // ---------- game flow ----------
   function deal(t) {
-    var ids = game.order.slice(game.next, game.next + BATCH);
+    var ids = game.order.slice(game.next, game.next + game.batchSize);
     game.next += ids.length;
     game.batch = ids.map(function (id, i) {
       return { pref: world.byId[id], state: 'tray', popT0: t + i * POP_STAGGER };
@@ -266,21 +276,23 @@
     var lift = e.pointerType === 'touch' ? TOUCH_LIFT : 0;
     it.state = 'held';
     active = {
-      it: it, pref: p, pointerId: e.pointerId, phase: 'held', t0: now(), fx: x, fy: y,
+      it: it, pref: p, pointerId: e.pointerId, phase: 'held', t0: now(), fx: x, fy: y, lift: lift,
       from: { dx: fromDx, dy: fromDy, s: it.ts },
-      to: { dx: toDx, dy: toDy - lift, s: s1 }
+      to: { dx: toDx, dy: toDy, s: s1 }
     };
     voice('hold', p.id);
+    beginSelection(p, active.t0);
     dirty.tray = dirty.fx = true;
     schedule();
   }
 
   function heldPose(t) {
     var a = active, e = easeOutCubic(clamp((t - a.t0) / LIFT_MS, 0, 1));
+    var r = view.s / a.to.s; // 持ってから地図の倍率が変わった（自動ズーム）ぶん、ピースも同じだけ大きくする
     return {
-      x: a.fx + lerp(a.from.dx, a.to.dx, e),
-      y: a.fy + lerp(a.from.dy, a.to.dy, e),
-      s: a.from.s * Math.pow(a.to.s / a.from.s, e)
+      x: a.fx + lerp(a.from.dx, a.to.dx * r, e),
+      y: a.fy + lerp(a.from.dy, a.to.dy * r - a.lift, e),
+      s: a.from.s * Math.pow((a.to.s * r) / a.from.s, e)
     };
   }
 
@@ -293,6 +305,7 @@
       ok = Geo.isSnap(a.pref, w[0], w[1], view.s);
     }
     if (overMap && !ok) voice('miss'); // 地図の違う場所で離した（トレイの上に戻しただけのときは鳴らさない）
+    endSelection(ok);
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
     a.start = pose;
@@ -336,15 +349,35 @@
       if (game.next < game.order.length) game.dealAt = t + DEAL_DELAY;
       else complete(t);
     }
+    if (!game.done) zoomBack(t); // はまったら自動ズーム前の表示へ戻す（完成したときは全体表示へ）
   }
 
   function complete(t) {
     game.done = true;
     game.batch = [];
-    var fit = computeFit();
-    viewAnim = { from: { s: view.s, c: toWorld(L.W / 2, L.mapH / 2) }, to: { s: fit.s, c: toWorldWith(fit, L.W / 2, L.mapH / 2) }, fit: fit, t0: t + 150, dur: 900, rendered: false };
+    zoomHome = null;
+    animateView(computeFit(), 900, true, t + 150);
     confetti = makeConfetti(t + 300);
     dirty.tray = true;
+    // 1回クリアで1段階アップ（99 は 99 のまま）。途中で「続ける」を選んでいたら、そのレベルで次の回を始める
+    var next = lv.pending != null ? lv.pending : Math.min(Lv.MAX, lv.round + 1);
+    lv.pending = null;
+    lv.saved = next;
+    saveLevel(next);
+    emitLevel('clear');
+  }
+
+  // 表示を target へ動かす。prerender: 先に target の位置で地図を描いておき、そこへ CSS transform で寄せる
+  // （全体表示・元の表示へ戻るとき。寄るときは描いてある地図を拡大していき、端が欠けるときだけ描き直す）
+  function animateView(target, dur, prerender, t0, onDone) {
+    viewAnim = {
+      from: { s: view.s, c: toWorld(L.W / 2, L.mapH / 2) },
+      to: { s: target.s, c: toWorldWith(target, L.W / 2, L.mapH / 2) },
+      target: { s: target.s, tx: target.tx, ty: target.ty },
+      t0: t0, dur: dur, prerender: prerender, rendered: false, onDone: onDone || null
+    };
+    dirty.map = true;
+    schedule();
   }
 
   function stepViewAnim(t) {
@@ -353,7 +386,184 @@
     var cx = lerp(A.from.c[0], A.to.c[0], e), cy = lerp(A.from.c[1], A.to.c[1], e);
     view.tx = L.W / 2 - cx * view.s;
     view.ty = L.mapH / 2 - cy * view.s;
-    if (k >= 1) { view.s = A.fit.s; view.tx = A.fit.tx; view.ty = A.fit.ty; viewAnim = null; }
+    if (k >= 1) {
+      view.s = A.target.s; view.tx = A.target.tx; view.ty = A.target.ty;
+      viewAnim = null;
+      if (A.onDone) A.onDone();
+    }
+  }
+
+  // ---------- 難易度: 選択中の易化（自動ズーム・ヒントの光・境界線） ----------
+  function zoomPad() { return Math.round(Math.max(24, Math.min(L.W, L.mapH) * 0.05)); }
+
+  function zoomTarget(id) {
+    var z = Lv.zoomView(world, id, lv.P.zoom, L.W, L.mapH, zoomPad(), view.fitS * ZOOM_MAX);
+    return { s: z.s, tx: L.W / 2 - z.c[0] * z.s, ty: L.mapH / 2 - z.c[1] * z.s };
+  }
+
+  // ピースを持った（選んだ）
+  function beginSelection(p, t) {
+    var P = lv.P;
+    if (P.zoom !== null) {
+      // 自動ズーム: その県の地方（レベルが上がるほど広い範囲）が映るように寄る。
+      // 前の選択から戻っている途中なら、戻る先（選ぶ前の表示）はそのまま覚えておく
+      if (!zoomHome) zoomHome = { s: view.s, tx: view.tx, ty: view.ty };
+      animateView(zoomTarget(p.id), ZOOM_IN_MS, false, t);
+    } else if (P.glow) {
+      // ヒントの光: その県を含む東/西日本がほんのり光る（ズームとは同時に使わない）
+      var half = Lv.halfOf(p.id);
+      glow = { t0: t, end: 0, opacity: P.glow.opacity, duration: P.glow.duration, half: half, id: p.id };
+    }
+    if (P.border.mode === 'near' || P.border.mode === 'held') {
+      if (P.border.mode === 'held') selBorders = { all: true };
+      else {
+        var ids = {};
+        [p.id].concat(Lv.nearIds(world, p.id, P.border.near)).forEach(function (id) { ids[id] = true; });
+        selBorders = { ids: ids };
+      }
+      mapForce = true;
+      dirty.map = true;
+    }
+  }
+
+  // 選択が終わった（離した）。はまったときの表示の戻しは、はまり終わってから（finishPlace）
+  function endSelection(placedOk) {
+    clearSelection();
+    if (!placedOk) zoomBack(now());
+  }
+
+  function clearSelection() {
+    if (glow && !glow.end) glow.end = now();
+    if (selBorders) {
+      selBorders = null;
+      mapForce = true;
+      dirty.map = true;
+    }
+    schedule();
+  }
+
+  // 自動ズーム前の表示へ戻す
+  function zoomBack(t) {
+    if (!zoomHome) return;
+    var home = zoomHome;
+    // 戻り先の地図を先に描いて寄せる（いま見えている範囲が戻り先の地図に含まれるとき）。含まれなければ動かしながら描き直す
+    var M = L.M, a = toWorld(0, 0), b = toWorld(L.W, L.mapH);
+    var covered = a[0] >= (-M - home.tx) / home.s && a[1] >= (-M - home.ty) / home.s &&
+      b[0] <= (L.W + M - home.tx) / home.s && b[1] <= (L.mapH + M - home.ty) / home.s;
+    animateView(home, ZOOM_BACK_MS, covered, t, function () { zoomHome = null; });
+  }
+
+  function glowAlpha(t) {
+    var g = glow, el = t - g.t0, D = g.duration;
+    var a = g.opacity * clamp(el / GLOW_IN_MS, 0, 1) * clamp((D - el) / (D * 0.3), 0, 1);
+    if (g.end) a *= clamp(1 - (t - g.end) / GLOW_OUT_MS, 0, 1);
+    return a;
+  }
+
+  function glowOver(t) {
+    return t - glow.t0 >= glow.duration || (glow.end && t - glow.end >= GLOW_OUT_MS);
+  }
+
+  // いまの地図の境界線の描き方: 'all' = 全県（いつもの地図）、'some' = はまった県と、選択中に見せる県だけ
+  function borderMode() {
+    if (game.done || !lv.P || lv.P.border.mode === 'always' || (selBorders && selBorders.all)) return 'all';
+    return 'some';
+  }
+
+  function showsBorder(p) {
+    return p.placed || !!(selBorders && selBorders.ids && selBorders.ids[p.id]);
+  }
+
+  // 海岸線と県境の線（境界線を隠すレベルで初めて使うときに作る）
+  var bpCache = null;
+  function borderPaths() {
+    if (!bpCache) {
+      var sp = Geo.splitBorders(world), toLines = function (lines) {
+        var path = new Path2D();
+        lines.forEach(function (l) {
+          path.moveTo(l[0], l[1]);
+          for (var i = 2; i < l.length; i += 2) path.lineTo(l[i], l[i + 1]);
+        });
+        return path;
+      };
+      var buckets = {};
+      sp.inner.forEach(function (x) { (buckets[x.gap] = buckets[x.gap] || []).push(x.line); });
+      bpCache = {
+        coast: toLines(sp.coast),
+        inner: Object.keys(buckets).map(function (g) { return { gap: Number(g), path: toLines(buckets[g]) }; })
+      };
+    }
+    return bpCache;
+  }
+
+  // ---------- 難易度: レベルの保存と回の始まり ----------
+  function loadLevel() {
+    try {
+      var v = window.localStorage.getItem(LEVEL_KEY);
+      return v == null ? Lv.MIN : Lv.clampLevel(v);
+    } catch (_) {
+      return Lv.MIN;
+    }
+  }
+
+  function saveLevel(n) {
+    try { window.localStorage.setItem(LEVEL_KEY, String(n)); } catch (_) { /* 保存できなくても遊べる */ }
+  }
+
+  function levelInfo() {
+    return { round: lv.round, pending: lv.pending, saved: lv.saved, done: game.done, placed: game.placed, total: world ? world.prefs.length : 47, started: !!world };
+  }
+
+  function emitLevel(reason) {
+    var info = levelInfo();
+    levelListeners.forEach(function (f) { try { f(info, reason); } catch (_) { /* noop */ } });
+  }
+
+  // レベル n で最初から始める（地図を全部グレーに戻し、全体表示にして、出題順を作り直す）
+  function startRound(n) {
+    var t = now();
+    active = null;
+    glow = null;
+    selBorders = null;
+    zoomHome = null;
+    viewAnim = null;
+    confetti = null;
+    flashes.length = 0;
+    newlyPlaced.length = 0;
+    pointers.clear();
+    gesture = null;
+    voice('stop');
+    lv.round = Lv.clampLevel(n);
+    lv.pending = null;
+    lv.saved = lv.round;
+    lv.P = Lv.params(lv.round);
+    saveLevel(lv.round);
+    world.prefs.forEach(function (p) { p.placed = false; });
+    game.order = Lv.makeOrder(lv.round);
+    game.batchSize = lv.P.batch;
+    game.next = 0;
+    game.batch = [];
+    game.placed = 0;
+    game.done = false;
+    game.dealAt = 0;
+    var fit = computeFit();
+    view.s = fit.s; view.tx = fit.tx; view.ty = fit.ty; view.fitS = fit.s;
+    lastInputAt = 0;
+    mapR.s = 0;
+    fxPrev = [0, 0, L.W, L.H];
+    deal(t);
+    dirty.map = dirty.tray = dirty.fx = true;
+    schedule();
+    emitLevel('start');
+  }
+
+  // 途中で「続ける」: 今の回はそのまま、次の回を n で始める（n が今の回のレベルなら予約の取り消し）
+  function setPending(n) {
+    n = n == null ? null : Lv.clampLevel(n);
+    lv.pending = n === lv.round ? null : n;
+    lv.saved = lv.pending != null ? lv.pending : lv.round;
+    saveLevel(lv.saved);
+    emitLevel('pending');
   }
 
   // ---------- confetti ----------
@@ -442,6 +652,13 @@
     if (!mapR.s) return true;
     var T = mapTransformOf(view);
     if (T.k < STALE_K[0] || T.k > STALE_K[1]) return true;
+    return mapUncovered();
+  }
+
+  // 描いてある地図を今の view へ動かすと、画面の端に地図のない所ができるか
+  function mapUncovered() {
+    if (!mapR.s) return true;
+    var T = mapTransformOf(view);
     var left = -L.M + T.x, top = -L.M + T.y;
     return left > 0.5 || top > 0.5 || left + T.k * (L.W + 2 * L.M) < L.W - 0.5 || top + T.k * (L.mapH + 2 * L.M) < L.mapH - 0.5;
   }
@@ -469,15 +686,39 @@
       return p.box[2] >= x0 && p.box[0] <= x1 && p.box[3] >= y0 && p.box[1] <= y1;
     });
     c.setTransform(d * s, 0, 0, d * s, d * (v.tx + M), d * (v.ty + M));
-    vis.forEach(function (p) {
-      c.fillStyle = p.placed ? COLORS.placed : COLORS.land;
-      c.fill(p.pathAll, 'evenodd');
-    });
     c.lineJoin = 'round';
     c.lineCap = 'round';
-    c.lineWidth = borderPx(s) / s;
-    c.strokeStyle = COLORS.border;
-    vis.forEach(function (p) { c.stroke(p.pathAll); });
+    if (borderMode() === 'all') {
+      vis.forEach(function (p) {
+        c.fillStyle = p.placed ? COLORS.placed : COLORS.land;
+        c.fill(p.pathAll, 'evenodd');
+      });
+      c.lineWidth = borderPx(s) / s;
+      c.strokeStyle = COLORS.border;
+      vis.forEach(function (p) { c.stroke(p.pathAll); });
+    } else {
+      // 境界線を隠す（難易度）。陸地は全県まとめて1回で塗る（県ごとに塗ると、隣り合う県の継ぎ目が
+      // うっすら線になって見えてしまう）。簡略化データのずれでできる県境の細い隙間は、陸地の色の線で埋める。
+      // 線は海岸線だけ描く
+      var bp = borderPaths();
+      c.fillStyle = COLORS.land;
+      c.fill(landPath, 'nonzero');
+      c.strokeStyle = COLORS.land;
+      c.lineCap = 'butt';
+      bp.inner.forEach(function (b) {
+        c.lineWidth = Math.max(1.5 / s, b.gap * 1.15);
+        c.stroke(b.path);
+      });
+      c.lineCap = 'round';
+      c.lineWidth = borderPx(s) / s;
+      c.strokeStyle = COLORS.border;
+      c.stroke(bp.coast);
+      c.fillStyle = COLORS.placed;
+      vis.forEach(function (p) { if (p.placed) c.fill(p.pathAll, 'evenodd'); });
+      c.lineWidth = borderPx(s) / s;
+      vis.forEach(function (p) { if (showsBorder(p)) c.stroke(p.pathAll); });
+    }
+    mapForce = false;
     mapR.s = v.s; mapR.tx = v.tx; mapR.ty = v.ty; mapR.at = now();
     newlyPlaced.length = 0;
     applyMapTransform();
@@ -501,11 +742,24 @@
 
   // 地図の更新。描き直しが必要なら true（次のフレームでもう一度見る）
   function updateMap(t) {
-    if (viewAnim) {
-      // 完成時の動き: 最終位置（全体表示）を先に描いておき、そこへ transform で寄せる
-      if (!viewAnim.rendered) { renderMap(viewAnim.fit); viewAnim.rendered = true; }
+    if (viewAnim && viewAnim.prerender) {
+      // 完成時・自動ズームから戻るとき: 最終位置を先に描いておき、そこへ transform で寄せる
+      if (!viewAnim.rendered || mapForce) { renderMap(viewAnim.target); viewAnim.rendered = true; }
       else if (newlyPlaced.length) drawPlacedOnMap();
       applyMapTransform();
+      return false;
+    }
+    if (viewAnim) {
+      // 自動ズームで寄るとき: 描いてある地図を transform で拡大していき、端が欠けるときだけ描き直す（終わったらくっきり描く）
+      if (mapForce || (mapUncovered() && t - mapR.at >= STALE_MS)) renderMap(view);
+      else {
+        if (newlyPlaced.length) drawPlacedOnMap();
+        applyMapTransform();
+      }
+      return false;
+    }
+    if (mapForce) {
+      renderMap(view);
       return false;
     }
     if (mapIsCurrent()) {
@@ -587,6 +841,27 @@
       var b = f.pref.box, sc0 = toScreen(b[0], b[1]), sc1 = toScreen(b[2], b[3]);
       drawn = unite(drawn, [Math.max(0, sc0[0] - 2), Math.max(0, sc0[1] - 2), Math.min(L.W, sc1[0] + 2), Math.min(L.mapH, sc1[1] + 2)]);
     }
+    if (glow) {
+      // ヒントの光（難易度）: 持っている県を含む東/西日本をほんのり明るくする
+      if (glowOver(t)) glow = null;
+      else {
+        var ga = glowAlpha(t);
+        if (ga > 0) {
+          c.save();
+          c.setTransform(d, 0, 0, d, 0, 0);
+          c.beginPath();
+          c.rect(0, 0, L.W, L.mapH);
+          c.clip();
+          c.setTransform(d * view.s, 0, 0, d * view.s, d * view.tx, d * view.ty);
+          c.globalAlpha = ga;
+          c.fillStyle = GLOW_COLOR;
+          c.fill(halfPaths[glow.half], 'nonzero');
+          c.restore();
+          var hb = halfBoxes[glow.half], g0 = toScreen(hb[0], hb[1]), g1 = toScreen(hb[2], hb[3]);
+          drawn = unite(drawn, [Math.max(0, g0[0] - 2), Math.max(0, g0[1] - 2), Math.min(L.W, g1[0] + 2), Math.min(L.mapH, g1[1] + 2)]);
+        }
+      }
+    }
     if (active) {
       var pose = active.phase === 'held' ? heldPose(t) : active.pose;
       var lifted = active.phase === 'held' ? 6 : active.phase === 'return' ? 4 : 0;
@@ -608,7 +883,7 @@
     if (game.dealAt) more = true;
     if (viewAnim) { stepViewAnim(t); dirty.map = true; more = true; }
     if (active) { if (updateActive(t)) more = true; dirty.fx = true; }
-    if (flashes.length) { dirty.fx = true; more = true; }
+    if (flashes.length || glow) { dirty.fx = true; more = true; }
     if (confetti) { stepConfetti(t); dirty.fx = true; more = true; }
     if (dirty.map) { dirty.map = updateMap(t); if (dirty.map) more = true; }
     if (dirty.tray) { dirty.tray = drawTray(t); if (dirty.tray) more = true; }
@@ -667,6 +942,7 @@
     if (active && active.phase === 'held') return; // ピースを持っている間は地図を動かさない
     try { stage.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
     pointers.set(e.pointerId, { x: x, y: y });
+    if (viewAnim && !game.done) zoomHome = null; // 自動ズームから戻る途中で地図を触ったら、そこで止めて戻すのをやめる
     viewAnim = null;
     beginGesture();
   }
@@ -703,6 +979,7 @@
     var dy = e.deltaY;
     if (e.deltaMode === 1) dy *= 16;
     else if (e.deltaMode === 2) dy *= L.H;
+    if (viewAnim && !game.done) zoomHome = null;
     viewAnim = null;
     zoomAt(e.clientX, e.clientY, Math.exp(-clamp(dy, -300, 300) * (e.ctrlKey ? 0.01 : 0.0018)));
   }
@@ -715,7 +992,11 @@
     if (!world || lastPointerType === 'touch' || pointers.size || (active && active.phase === 'held')) return;
     var f = e.scale / gestureScale;
     gestureScale = e.scale;
-    if (isFinite(f) && f > 0 && e.clientY < L.trayTop) { viewAnim = null; zoomAt(e.clientX, e.clientY, f); }
+    if (isFinite(f) && f > 0 && e.clientY < L.trayTop) {
+      if (viewAnim && !game.done) zoomHome = null;
+      viewAnim = null;
+      zoomAt(e.clientX, e.clientY, f);
+    }
   }
 
   function onBlur() {
@@ -735,11 +1016,15 @@
       p.pathCore = toPath(p.core);
       p.placed = false;
     });
+    // 境界線を隠すときの陸地全体と、ヒントの光で光らせる東/西日本（どちらも穴のない同じ向きの輪郭なので nonzero で塗る）
+    var partsOf = function (ids) { return ids.reduce(function (a, id) { return a.concat(world.byId[id].parts); }, []); };
+    landPath = toPath(partsOf(world.prefs.map(function (p) { return p.id; })));
+    ['east', 'west'].forEach(function (h) {
+      halfPaths[h] = toPath(partsOf(Lv.HALVES[h]));
+      halfBoxes[h] = Lv.HALVES[h].reduce(function (b, id) { return unite(b, world.byId[id].box); }, null);
+    });
     layout();
-    var fit = computeFit();
-    view.s = fit.s; view.tx = fit.tx; view.ty = fit.ty; view.fitS = fit.s;
-    game.order = shuffle(world.prefs.map(function (p) { return p.id; }));
-    deal(now());
+    startRound(lv.saved);
 
     stage.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
@@ -763,6 +1048,9 @@
     if (window.PREF_GEOJSON) return Promise.resolve(window.PREF_GEOJSON);
     return fetch('data/prefectures_simplified.geojson').then(function (r) { return r.json(); });
   }
+
+  lv.round = lv.saved = loadLevel();
+  lv.P = Lv.params(lv.round);
 
   loadData().then(init).catch(function (err) {
     console.error('都道府県データを読み込めませんでした', err);
@@ -800,9 +1088,21 @@
         done: game.done,
         tray: game.batch.filter(function (i) { return i.state !== 'placed'; }).map(function (i) { return i.pref.id; }),
         dealt: game.next,
-        order: game.order.slice()
+        order: game.order.slice(),
+        level: lv.round,
+        batchSize: game.batchSize
       };
     },
+
+    // 難易度（level.js から使う）
+    level: levelInfo,
+    // レベル n で最初から始める（保存もする）
+    startRound: function (n) { if (world) startRound(n); },
+    // 途中で「続ける」: 今の回はそのまま、次の回を n で始める
+    setPending: function (n) { if (world) setPending(n); },
+    onLevel: function (f) { if (typeof f === 'function') levelListeners.push(f); },
+    // 持っているピースをトレイに戻す（レベルを選ぶ画面を開くとき）
+    cancelHold: function () { if (active && active.phase === 'held') release(true); },
 
     // 全47県のデータと吸着判定を検証する（いまの画面サイズで、全体表示〜最大拡大の各倍率）
     selfTest: function () {
@@ -833,10 +1133,13 @@
         var it = game.batch.filter(function (i) { return i.state === 'tray' && now() >= i.popT0; })[0];
         if (!it) { await sleep(40); continue; }
         grab(it, { pointerId: -1, clientX: it.cx, clientY: it.cy, pointerType: 'mouse' });
+        if (!stepMs && viewAnim) stepViewAnim(viewAnim.t0 + viewAnim.dur); // 待たないときは自動ズームを最後まで進める
+        await sleep(stepMs);
+        while (viewAnim) await sleep(16); // 自動ズームが終わるまで待つ
+        // 自動ズームで地図が動いていても、いまの表示での正解位置で離す
         var tg = toScreen(it.pref.center[0], it.pref.center[1]);
         active.fx = tg[0];
         active.fy = tg[1];
-        await sleep(stepMs);
         if (!release(false)) throw new Error('はまらなかった: ' + it.pref.id + ' ' + it.pref.name);
       }
       return window.PrefPuzzle.status();
@@ -861,6 +1164,22 @@
         return { x: sc[0], y: sc[1], inMap: sc[0] >= 0 && sc[0] <= L.W && sc[1] >= 0 && sc[1] < L.mapH, tolPx: Geo.snapTolerance(p, view.s) * view.s, sizePx: p.size * view.s };
       },
       isIdle: function () { return !active && !game.dealAt; },
+      // 難易度の当てはめ状況
+      levelParams: function () { return lv.P; },
+      zoomTarget: function (id) { return lv.P.zoom === null ? null : zoomTarget(id); },
+      zoomHome: function () { return zoomHome ? Object.assign({}, zoomHome) : null; },
+      viewAnimating: function () { return !!viewAnim; },
+      glow: function () { var t = now(); return glow ? { half: glow.half, id: glow.id, opacity: glow.opacity, duration: glow.duration, alpha: glowAlpha(t), ended: !!glow.end } : null; },
+      borders: function () {
+        return { mode: borderMode(), selected: selBorders ? (selBorders.all ? 'all' : Object.keys(selBorders.ids).map(Number)) : null };
+      },
+      halfIds: function (h) { return Lv.HALVES[h].slice(); },
+      // 画面座標 (x, y) の地図・#fx の色 [r, g, b, a]（地図がいまの view でくっきり描かれているときに使う）
+      mapPixel: function (x, y) {
+        var T = mapTransformOf(view), cx = (x + L.M - T.x) / T.k, cy = (y + L.M - T.y) / T.k;
+        return Array.from(mctx.getImageData(Math.floor(cx * L.dpr), Math.floor(cy * L.dpr), 1, 1).data);
+      },
+      fxPixel: function (x, y) { return Array.from(fctx.getImageData(Math.floor(x * L.dpr), Math.floor(y * L.dpr), 1, 1).data); },
       hasConfetti: function () { return !!confetti; },
       confettiStart: function () { return confetti ? confetti.t0 : null; },
       // 描画の負荷計測[ms/回]。ブラウザは描画命令を溜めて後で描くことがあるので、1px 読み出して毎回描き切らせる。
