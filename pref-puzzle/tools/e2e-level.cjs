@@ -4,7 +4,7 @@
 //
 // iPad 横画面（1366×1024）相当で index.html を file:// で開き、レベル1・中間・99 で各易化が仕様どおりに
 // 効く／外れていることを、実際の操作と画面の画素で確かめる。
-//   [A] 何も保存されていない初回はレベル1。固定UIは音声とレベルの2個
+//   [A] 何も保存されていない初回はレベル1。固定UIは音声・ひらがな（BRIEF6）・レベルの3個
 //   [B] 自動ズーム（L1〜25）: 持つと地方に寄り、はめる／トレイに戻す／違う所で離すと選ぶ前の表示に戻る。
 //       範囲は 地方 → 隣の地方まで → 東/西日本 と広がり、L26 からはズームしない
 //   [C] ヒントの光（L26〜40）: 持つと東/西日本が光る。強さ・時間が弱まり、L41 からは光らない。ズームとは同時に効かない
@@ -161,9 +161,9 @@ const sameView = (a, b) => near(a.s, b.s, 1e-6) && Math.abs(a.tx - b.tx) < 0.01 
     const info = await h1.info();
     check(info.round === 1 && (await h1.stored()) === '1', '何も保存されていなければレベル1で始まり、保存する');
     const ui = await h1.api(() => Array.from(document.querySelectorAll('button')).map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, x: r.x, y: r.y, w: r.width, h: r.height }; }));
-    check(ui.map((b) => b.id).join() === 'voice-toggle,level-toggle', '固定UIは音声ON/OFFとレベルの2個だけ');
-    const lb = ui[1];
-    check((await h1.buttonText()) === 'Lv1' && lb.h <= 40 && lb.w <= 60 && lb.y < 30 && lb.x > 1366 - 130, `レベルのボタンは右上の小さな数字表示（${lb.w.toFixed(0)}×${lb.h.toFixed(0)}px、「${await h1.buttonText()}」）`);
+    check(ui.map((b) => b.id).join() === 'voice-toggle,kana-toggle,level-toggle', '固定UIは音声ON/OFF・ひらがなON/OFF・レベルの3個だけ');
+    const lb = ui[2];
+    check((await h1.buttonText()) === 'Lv1' && lb.h <= 40 && lb.w <= 60 && lb.y < 30 && lb.x > 1366 - 180 && lb.x + lb.w <= ui[1].x, `レベルのボタンは右上の小さな数字表示（${lb.w.toFixed(0)}×${lb.h.toFixed(0)}px、「${await h1.buttonText()}」）`);
     const tray = await h1.trayReady();
     const top8 = Lv.RANK.slice(0, 8);
     check(tray.length === 8 && tray.every((p) => top8.includes(p.id)), `L1: トレイは8県で、大きくて特徴的な県（${top8.map(nameOf).join('・')}）がまとめて出る`);
