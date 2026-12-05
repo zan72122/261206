@@ -3,7 +3,7 @@
    ピース・はまった市町村 #4dac0c / 持っているピース #5dc119 / トレイ #e6e6e6 */
 
 :root {
-  --tray: 200px;
+  --tray-w: 460px;
   --band: calc(16px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -77,33 +77,33 @@ body {
   stroke: #173a04;
 }
 
-/* ---- トレイ ---- */
+/* ---- トレイ（BRIEF.md 13: 画面右側の縦配列・2列グリッド。地図はその左の縦長の領域） ---- */
 #tray {
   position: absolute;
-  left: 0;
+  top: 0;
   right: 0;
   bottom: var(--band);
-  height: var(--tray);
+  width: var(--tray-w);
   background: #e6e6e6;
   z-index: 2;
   transition: transform 0.2s ease;
   touch-action: none;
 }
-#tray.away { transform: translateY(100%); }
+/* ピースを持っている間（と完成後）は右へ退いて、裏の地図を見せる */
+#tray.away { transform: translateX(100%); }
 #tray.away.instant { transition: none; }
 
 #tray-line {
   position: absolute;
   left: 0;
-  right: 0;
   top: 0;
-  height: 4px;
+  bottom: 0;
+  width: 4px;
   background: #54af17;
 }
 
 .slot {
   position: absolute;
-  top: 4px;
   touch-action: none;
   cursor: grab;
 }
@@ -176,4 +176,45 @@ body {
   height: 100%;
   z-index: 8;
   pointer-events: none;
+}
+
+/* ---- 音声 ON/OFF（BRIEF2）: 右上の小さなアイコンボタン。固定UIはこれ1個だけ（日本版と同じ見た目） ---- */
+#voice-toggle {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  right: calc(env(safe-area-inset-right, 0px) + 10px);
+  z-index: 10;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  color: #8f8f8f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#voice-toggle svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+#voice-toggle .icon-off,
+#voice-toggle[aria-pressed="false"] .icon-on {
+  display: none;
+}
+#voice-toggle[aria-pressed="false"] .icon-off {
+  display: block;
+}
+#voice-toggle:focus {
+  outline: none;
+}
+#voice-toggle:focus-visible {
+  outline: 2px solid #4dac0c;
 }
