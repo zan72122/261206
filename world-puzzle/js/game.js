@@ -47,6 +47,19 @@
  *   分かれた部分（チュクチ等）は、本体と同じ割合で、その部分の中心を基準に沈む（本体の中心を基準にすると、地図の端から端まで
  *   離れている分だけ大きくずれて見えるため）。音声 OFF の間はカチッだけ鳴らない（動きと光はそのまま）。
  *
+ * やさしいモード（BRIEF8 世界版、2歳向け。都道府県版 pref-puzzle の BRIEF8 と同じ流れ）: レベル1〜99 とは別の独立モード
+ *   （ON/OFF は level.js の Lv ボタンの長押し、localStorage の world-puzzle-easy に保存）。モード中は今のレベルに関わらず、
+ *   介助をレベル1（BRIEF3 の L1 設定そのまま。difficulty.js の easyParams）にする: 自動ズームは国の地域の範囲・トレイ8個・
+ *   BRIEF.md の固定順・境界線は常時・お助けアイコンは前半帯・ヒントの光（半球）なし。そこに
+ *   強い吸着（通常の約2.75倍の範囲で、近くで離せばはまる。トレイに少しかかって離しても範囲内ならはまる）と、
+ *   正解の光（ドラッグ中のピースが正解の位置に近づくほど、その位置が黄色く強く光る。はまる範囲に入るといちばん強く、ゆっくり脈打つ）を足す。
+ *   光と吸着は、最低サイズ化した国は拡大後の表示の形・大きさが基準（通常の吸着と同じ）。光は国の全ポリゴン（±180度で反対の端に
+ *   分かれた部分も）に出し、ロシアのような大きい国もそのまま全体を光らせる。音声・ひらがな・お助けアイコンは通常通り。
+ *   やさしいモードで遊んだ回（途中で ON にした回も）は、完成してもレベルを上げず、保存してあるレベルも変えない。
+ *   1か国もはめていない・完成した後に切り替えたら、その場で新しい回を（保存してあるレベルのまま）始める。途中で切り替えたら、
+ *   はめた国といま出ているトレイはそのままで、介助（ズーム・境界線・アイコン・吸着・正解の光）を切り替え、まだ配っていない国の並びと
+ *   トレイの数は、次に配るトレイから切り替えた側（ON = 固定順・8個、OFF = 元のレベル）にする。
+ *
  * 描画は Canvas 4層:
  *   #map  … 地図（土台はグレー、日本と、はまった国は緑）。画面より一回り大きく描いておき、
  *            パン・ピンチ中は描き直さずに CSS transform（GPU合成）で動かす。
@@ -55,7 +68,8 @@
  *            変わったときに描き直す。SVG のアイコンは file:// で開くと Canvas を「汚染」する（画素を読めなくなる）ので、
  *            #map・#fx（検証で画素を読む）とは別のキャンバスに描く
  *   #tray … 下部トレイ（レベルに応じて8〜4か国ずつ横並び）。配り直し・出し入れのときだけ描き直す
- *   #fx   … 持っているピース、はまった直後の沈んで戻るピースと一瞬の光（BRIEF7）、ヒントの光、紙吹雪。前回描いた範囲だけ消して描く
+ *   #fx   … 持っているピース、はまった直後の沈んで戻るピースと一瞬の光（BRIEF7）、ヒントの光、やさしいモードの正解の光（BRIEF8）、
+ *            紙吹雪。前回描いた範囲だけ消して描く
  * 形状・最低サイズ化・吸着判定は geo.js（WorldGeo）、国名のひらがな帯は kana.js（WorldKana）。
  *
  * 地図の重ね順（最低サイズ化で拡大した国が隣国に重なるため）:
@@ -114,6 +128,11 @@
   var JAPAN_PRESET = true;   // 日本は最初から置いてある土台（はまった国と同じ緑で描く）
   // トレイに一度に出す数はレベルで決まる（BRIEF3: L1 は 8 = 40÷5 → 4 = 40÷10。game.batchSize）
   var LEVEL_KEY = 'world-puzzle-level';
+  var EASY_KEY = 'world-puzzle-easy'; // やさしいモード（BRIEF8）の ON/OFF（'1' / '0'）。レベルの保存（LEVEL_KEY）とは別
+  // やさしいモードの「正解の光」（都道府県版と同じ値）: ドラッグ中のピースの中心と正解の位置の距離 d（画面上）で強さを決める。
+  //   d ≥ r0 で光なし → 近づくほど強く → d ≤ r1（離せばはまる範囲）でいちばん強く、ゆっくり脈打つ
+  //   r1 = やさしいモードの吸着の範囲、r0 = max(r1 × far, 地図の短辺 × farMin)
+  var EASY_GLOW = { far: 3, farMin: 0.3, fill: 0.8, line: [2, 7], pulseMs: 700, color: '#ffd84d', edge: '#ff9f1a' };
   var ZOOM_IN_MS = 380, ZOOM_BACK_MS = 450;  // 自動ズームで寄る／元の表示へ戻る時間
   var GLOW_COLOR = '#fff7cc', GLOW_IN_MS = 150, GLOW_OUT_MS = 150;
   var GLOW_Y = [Geo.project(0, Geo.LAT_CLIP)[1], Geo.project(0, -Geo.LAT_CLIP)[1]]; // 半球の光の上端・下端（緯度 ±80度）
@@ -157,10 +176,14 @@
   var L = { W: 0, H: 0, dpr: 1, M: 0, mapH: 0, trayTop: 0, trayH: 0, lineH: 6, barH: 12, bodyTop: 0, bodyH: 0, approach: 160 };
   var view = { s: 1, tx: 0, ty: 0, fitS: 0 };
   var mapR = { s: 0, tx: 0, ty: 0, q: 1, at: 0, transform: '' }; // 地図キャンバスを描いたときの view と解像度（q = 1 でくっきり）
-  var game = { order: [], next: 0, batch: [], batchSize: 4, placed: 0, done: false, dealAt: 0, dealt: [] };
+  // easyRound: この回でやさしいモード（BRIEF8）を使った（途中で ON にした回も。完成してもレベルを上げない）
+  var game = { order: [], next: 0, batch: [], batchSize: 4, placed: 0, done: false, dealAt: 0, dealt: [], easyRound: false };
   // 難易度: round = 今の回のレベル、pending = 途中で「続ける」を選んで予約した次の回のレベル、
-  // saved = 保存してある（次に開いたときに始める）レベル、P = 今の回の各易化の強さ（WorldLevel.params）
+  // saved = 保存してある（次に開いたときに始める）レベル、P = いまの各易化の強さ（WorldLevel.params。やさしいモード中は easyParams）
   var lv = { round: 1, pending: null, saved: 1, P: null };
+  var easy = false;      // やさしいモード（BRIEF8）。lv.round / saved はそのまま（レベルとは別）
+  var easyGlow = null;   // やさしいモードの正解の光: 最後に描いた状態 { order, d, r0, r1, k, ready, alpha }（検証用にも読む）
+  var easyProbe = null;  // 検証用: 正解の光を塗った直後（持っているピースを重ねる前）に #fx の画素を読む点と横1列（debug.traceEasyGlow。ふだんは null で読まない）
   var levelListeners = [];
   var zoomHome = null;   // 自動ズームする前の表示（選択が終わったらここへ戻す）
   var glow = null;       // ヒントの光
@@ -363,6 +386,9 @@
 
   // ---------- game flow ----------
   function deal(t) {
+    // トレイの数は回の始めにレベルで決まる（回の途中では変えない）。やさしいモード（BRIEF8）を途中で切り替えたときだけ、
+    // 次に配るトレイから切り替えた側の数にする（lv.P はそのときだけ回の途中で変わる）
+    if (lv.P) game.batchSize = lv.P.batch;
     var orders = game.order.slice(game.next, game.next + game.batchSize);
     game.next += orders.length;
     game.batch = orders.map(function (o, i) {
@@ -458,9 +484,10 @@
     var a = active, t = now(), pose = heldPose(t), ok = false;
     var tap = !cancelled && !a.dragging;
     var overMap = !cancelled && a.dragging && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
-    if (overMap) {
+    // やさしいモード（BRIEF8）: 通常の約2.75倍の範囲ではまる（lv.P.snap 倍）。正解の近くなら、少しトレイにかかって離してもはまる
+    if (overMap || (!cancelled && a.dragging && lv.P && lv.P.easy)) {
       var w = toWorld(pose.x, pose.y);
-      ok = Geo.isSnap(a.country, w[0], w[1], view.s);
+      ok = Geo.isSnap(a.country, w[0], w[1], view.s, lv.P ? lv.P.snap : 1);
     }
     if (overMap && !ok) voice('miss'); // 地図の違う場所で離した（トレイの上に戻しただけ・中断のときは鳴らさない）
     if (tap) voice('hook', a.country.order, a.country.iso); // タップ: その国の音フック（はめる判定・励ましはしない）
@@ -557,11 +584,14 @@
     confetti = makeConfetti(t + 300);
     confettiCount++;
     dirty.tray = true;
-    // 1回クリアで1段階アップ（99 は 99 のまま）。途中で「続ける」を選んでいたら、次の回はそのレベル
-    var next = lv.pending != null ? lv.pending : Math.min(Lv.MAX, lv.round + 1);
-    lv.pending = null;
-    lv.saved = next;
-    saveLevel(next);
+    // 1回クリアで1段階アップ（99 は 99 のまま）。途中で「続ける」を選んでいたら、次の回はそのレベル。
+    // やさしいモード（BRIEF8）で遊んだ回（途中で ON にした回も）は、レベルの進み・保存に関わらない（予約もそのまま残す）
+    if (!game.easyRound) {
+      var next = lv.pending != null ? lv.pending : Math.min(Lv.MAX, lv.round + 1);
+      lv.pending = null;
+      lv.saved = next;
+      saveLevel(next);
+    }
     emitLevel('clear');
   }
 
@@ -960,8 +990,9 @@
     try { window.localStorage.setItem(LEVEL_KEY, String(n)); } catch (_) { /* 保存できなくても遊べる */ }
   }
 
+  // easy = やさしいモード（BRIEF8）が ON か、easyRound = 今の回（完成した後は、完成した回）でやさしいモードを使ったか
   function levelInfo() {
-    return { round: lv.round, pending: lv.pending, saved: lv.saved, done: game.done, placed: game.placed, total: world ? world.targets.length : 40, started: !!world };
+    return { round: lv.round, pending: lv.pending, saved: lv.saved, done: game.done, placed: game.placed, total: world ? world.targets.length : 40, started: !!world, easy: easy, easyRound: game.easyRound };
   }
 
   function emitLevel(reason) {
@@ -994,11 +1025,13 @@
     lv.round = Lv.clampLevel(n);
     lv.pending = null;
     lv.saved = lv.round;
-    lv.P = Lv.params(lv.round);
+    lv.P = paramsNow(); // やさしいモード（BRIEF8）中はレベル1相当の介助（lv.round と保存はそのレベルのまま）
     saveLevel(lv.round);
     world.targets.forEach(function (p) { p.placed = false; });
-    game.order = Lv.makeOrder(lv.round); // L1–40 は BRIEF.md の固定順（order 1〜40）そのもの
-    game.batchSize = lv.P.batch;         // 回の途中では変えない
+    // L1–40 は BRIEF.md の固定順（order 1〜40）そのもの。やさしいモードの出題順もレベル1と同じ固定順
+    game.order = Lv.makeOrder(easy ? Lv.EASY.base : lv.round);
+    game.batchSize = lv.P.batch;         // 回の途中では変えない（やさしいモードを途中で切り替えたときだけ、次に配るトレイから）
+    game.easyRound = easy;
     game.next = 0;
     game.batch = [];
     game.dealt = [];
@@ -1024,6 +1057,82 @@
     lv.saved = lv.pending != null ? lv.pending : lv.round;
     saveLevel(lv.saved);
     emitLevel('pending');
+  }
+
+  // ---------- やさしいモード（BRIEF8 世界版） ----------
+  function loadEasy() {
+    try { return window.localStorage.getItem(EASY_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function saveEasy() {
+    try { window.localStorage.setItem(EASY_KEY, easy ? '1' : '0'); } catch (_) { /* 保存できなくても遊べる */ }
+  }
+
+  // いまの介助の強さ: やさしいモードなら最強側（レベル1相当＋強い吸着＋正解の光）、それ以外は今の回のレベル
+  function paramsNow() { return easy ? Lv.easyParams() : Lv.params(lv.round); }
+
+  // やさしいモードの ON/OFF。1か国もはめていない・完成した後なら、その場で新しい回を（保存してあるレベルのまま）始める。
+  // 途中なら、はめた国といま出ているトレイはそのままで、介助（ズーム・境界線・アイコン・吸着・正解の光）を切り替える。
+  // まだ配っていない国の並びは切り替えた側の出題順（ON = BRIEF.md の固定順、OFF = 今の回のレベルの出題順）に並べ直し、
+  // トレイの数は次に配るトレイから切り替えた側にする（deal）。
+  // restart === false: 回を始め直さない（level.js が、この後すぐ選んだレベルで始めるとき）
+  function setEasy(on, restart) {
+    on = !!on;
+    if (on === easy) return easy;
+    if (active && active.phase === 'held') release(true); // 持っているピースはトレイに戻す（自動ズームも戻す）
+    easy = on;
+    saveEasy();
+    if (restart !== false && world && (game.done || game.placed === 0)) {
+      startRound(lv.saved);
+      return easy;
+    }
+    lv.P = paramsNow();
+    if (easy) game.easyRound = true;
+    var rest = game.order.slice(game.next);
+    game.order = game.order.slice(0, game.next).concat(Lv.makeOrder(easy ? Lv.EASY.base : lv.round).filter(function (o) { return rest.indexOf(o) >= 0; }));
+    if (!glow || glow.end) glow = null;
+    selBorders = null;
+    mapForce = true; // 境界線の見せ方が変わることがある
+    dirty.map = dirty.tray = dirty.fx = true;
+    schedule();
+    emitLevel('easy');
+    return easy;
+  }
+
+  // 正解の光の強さ（pose: 持っているピースの中心の画面上の位置）。r1 はやさしいモードの吸着の範囲（離せばはまる距離）で、
+  // 最低サイズ化した国は拡大後の大きさで決まる（release の判定と同じ snapTolerance）
+  function targetGlowState(p, pose) {
+    var sc = toScreen(p.center[0], p.center[1]);
+    var r1 = Geo.snapTolerance(p, view.s, lv.P.snap) * view.s;
+    var r0 = Math.max(r1 * EASY_GLOW.far, Math.min(L.W, L.mapH) * EASY_GLOW.farMin);
+    var d = Math.hypot(pose.x - sc[0], pose.y - sc[1]);
+    var k = clamp((r0 - d) / (r0 - r1), 0, 1);
+    return { order: p.order, iso: p.iso, d: d, r0: r0, r1: r1, k: k, ready: d <= r1, alpha: 0 };
+  }
+
+  // 正解の位置を光らせる（近いほど濃い黄色と太いふち。離せばはまる範囲に入ったら、ゆっくり脈打つ）。
+  // 国の全ポリゴン（pathAll。±180度で反対の端に分かれた部分も）を、最低サイズ化した国は拡大後の表示の形（地図の型と同じ）で塗る。
+  // ロシアのような大きい国も、そのまま全体を光らせる（BRIEF8 むぎ決定）。描いた範囲を返す
+  function drawTargetGlow(c, t, p, g) {
+    if (g.k <= 0) return null;
+    var e = Math.pow(g.k, 1.4);
+    var pulse = g.ready ? 0.82 + 0.18 * Math.sin((t / EASY_GLOW.pulseMs) * 2 * Math.PI) : 1;
+    var lw = lerp(EASY_GLOW.line[0], EASY_GLOW.line[1], e);
+    g.alpha = EASY_GLOW.fill * e * pulse;
+    c.save();
+    clipMap(c);
+    setShapeTransform(c, p);
+    c.globalAlpha = g.alpha;
+    c.fillStyle = EASY_GLOW.color;
+    c.fill(p.pathAll, 'evenodd');
+    c.globalAlpha = Math.min(1, 1.4 * g.k) * pulse;
+    c.strokeStyle = EASY_GLOW.edge;
+    c.lineJoin = 'round';
+    c.lineWidth = lw / (view.s * p.mag);
+    c.stroke(p.pathAll);
+    c.restore();
+    if (easyProbe) g.px = readProbe(easyProbe); // 検証用（ピースに隠れる所の光も読めるように、ピースを描く前に読む）
+    return shapeScreenBox(p, lw / 2 + 3);
   }
 
   // ---------- confetti（完成時のお祝い。文字なし。音は出しはじめに完成の音声を1本） ----------
@@ -1352,6 +1461,12 @@
         }
       }
     }
+    // やさしいモード（BRIEF8）: ドラッグ中、正解の位置が近さに応じて光る（持っているピースより下）
+    easyGlow = null;
+    if (active && active.phase === 'held' && active.dragging && lv.P && lv.P.easy) {
+      easyGlow = targetGlowState(active.country, heldPose(t));
+      drawn = unite(drawn, drawTargetGlow(c, t, active.country, easyGlow));
+    }
     // はまった直後（BRIEF7）: 沈んだピースが元の大きさへ戻る → その上に一瞬の光。
     // どちらもピース全体（全ポリゴン）を、最低サイズ化した国は拡大後の表示の形のまま、いまの表示（自動ズームから戻る途中も）に合わせて描く
     for (var j = settles.length - 1; j >= 0; j--) {
@@ -1517,6 +1632,8 @@
     if (dirty.map) { dirty.map = updateMap(t); if (dirty.map) more = true; }
     if (dirty.tray) { dirty.tray = drawTray(t); if (dirty.tray) more = true; }
     if (dirty.fx) { drawFx(t); dirty.fx = false; }
+    // やさしいモードの正解の光が、はまる範囲で脈打っている間は、指を止めていても描き続ける
+    if (easyGlow && easyGlow.ready && active && active.phase === 'held') more = true;
     wakeHints(t);
     if (more) schedule();
   }
@@ -1689,7 +1806,8 @@
   }
 
   lv.round = lv.saved = loadLevel();
-  lv.P = Lv.params(lv.round);
+  easy = loadEasy(); // やさしいモード（BRIEF8）は開き直しても続く（レベルの保存とは別）
+  lv.P = paramsNow();
 
   loadData().then(init).catch(function (err) {
     console.error('世界地図データを読み込めませんでした', err);
@@ -1739,6 +1857,9 @@
       x: sc[0], y: sc[1],
       inMap: sc[0] >= 0 && sc[0] <= L.W && sc[1] >= 0 && sc[1] < L.mapH,
       tolPx: Geo.snapTolerance(p, view.s) * view.s,
+      // やさしいモード（BRIEF8）の吸着の範囲[px]（通常の EASY.snap 倍）と、いまの介助での吸着の範囲[px]（通常なら tolPx と同じ）
+      easyTolPx: Geo.snapTolerance(p, view.s, Lv.EASY.snap) * view.s,
+      nowTolPx: Geo.snapTolerance(p, view.s, lv.P ? lv.P.snap : 1) * view.s,
       sizePx: p.dispSize * view.s,
       mapScale: view.s * p.mag,
       mag: p.mag,
@@ -1790,6 +1911,9 @@
     // 途中で「続ける」: 今の回はそのまま、次の回を n で始める
     setPending: function (n) { if (world) setPending(n); },
     onLevel: function (f) { if (typeof f === 'function') levelListeners.push(f); },
+    // やさしいモード（BRIEF8）: いま ON か／切り替える（restart === false なら回を始め直さない）
+    isEasy: function () { return easy; },
+    setEasy: function (on, restart) { return world ? setEasy(on, restart) : easy; },
     // 持っているピースをトレイに戻す（レベルを選ぶ画面を開くとき）
     cancelHold: function () { if (active && active.phase === 'held') release(true); },
 
@@ -1881,7 +2005,9 @@
         var pose = active.phase === 'held' ? heldPose(now()) : active.pose;
         return { order: active.country.order, phase: active.phase, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap, trayS: active.it.ts, mapS: view.s * active.country.mag, approach: active.phase === 'held' ? approachOf(active) : null, dragging: !!active.dragging, tap: !!active.tap,
           // はまる感触（BRIEF7）: 吸い込まれる／戻る途中の進み k、沈んだ大きさの比 sink、影のずれ lift[px]
-          k: active.k || 0, sink: pose.sink != null ? pose.sink : 1, lift: active.phase === 'held' ? HELD_LIFT : pose.lift };
+          k: active.k || 0, sink: pose.sink != null ? pose.sink : 1, lift: active.phase === 'held' ? HELD_LIFT : pose.lift,
+          // ピースの主要部の画面上の範囲 [x0, y0, x1, y1]（やさしいモードの正解の光を、ピースに隠れていない所の画素で見るのに使う）
+          box: coreScreenBox(active.country, pose.x, pose.y, pose.s) };
       },
       tapSlop: TAP_SLOP,
       // 国（iso）の内部の確かな1点の画面位置（最低サイズ化した国は拡大後）。wrapped なら反対の端のポリゴンのうち最大のもの
@@ -1963,8 +2089,20 @@
       },
       colors: COLORS,
       isIdle: function () { return !active && !game.dealAt; },
-      // 難易度（BRIEF3）の確認用
+      // 難易度（BRIEF3）の確認用（やさしいモード中は easyParams: easy = true・snap = 吸着の倍率）
       levelParams: function () { return lv.P ? JSON.parse(JSON.stringify(lv.P)) : null; },
+      // やさしいモード（BRIEF8）の正解の光: 最後に描いたフレームの状態（ドラッグ中でなければ null）。
+      // { order, iso, d: ピースの中心と正解の位置の距離[px], r0: 光りはじめる距離, r1: はまる距離, k: 近さ 0〜1, ready: はまる範囲, alpha: 塗りの濃さ }
+      // px は traceEasyGlow で指定した点と横1列の #fx の画素（光を塗った直後・ピースを描く前。readProbe と同じ形）
+      easyGlow: function () { return easyGlow ? JSON.parse(JSON.stringify(easyGlow)) : null; },
+      // 正解の光を塗った直後に #fx の画素を読む点と横1列（{ points: [[x, y], …], rows: [{ x0, x1, y }, …] }、null で読まない）。次に描くフレームから効く
+      traceEasyGlow: function (spec) {
+        easyProbe = spec ? {
+          points: (spec.points || []).map(function (q) { return [q[0], q[1]]; }),
+          rows: (spec.rows || []).map(function (r) { return { x0: r.x0, x1: r.x1, y: r.y }; })
+        } : null;
+        return !!easyProbe;
+      },
       viewAnimating: function () { return !!viewAnim; },
       zoomHome: function () { return zoomHome ? Object.assign({}, zoomHome) : null; },
       // 国（order）を持ったときに自動ズームで寄る先の表示（今のレベルでズームしないときは null）
