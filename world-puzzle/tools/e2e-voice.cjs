@@ -146,7 +146,8 @@ async function open(browser, { url, base, ios = false, blockAudio = false }) {
       await page.waitForFunction(([src, re]) => window.__plays.some((x) => (re ? new RegExp(re).test(x.src) : x.src === src)), test === 're' ? [null, arg] : [arg, null], { timeout: 3000 }).catch(() => {});
     },
     touch: (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ x: p.x, y: p.y, id: i + 1 })) }),
-    // ピースを持って少し持ち上げる（持った瞬間に hold）
+    // ピースを持って少し持ち上げる（BRIEF4 以降、hold は指が動いてドラッグになった瞬間。ここでは 20px 動かすので必ずドラッグ。
+    // 動かさずに離すタップの音フックは tools/e2e-hook.cjs）
     async holdStart(piece, method = 'touch') {
       h.method = method;
       h.at = { x: piece.x, y: piece.y - 20 };
@@ -344,7 +345,7 @@ async function open(browser, { url, base, ios = false, blockAudio = false }) {
       count++;
       if (count > 45) break;
     }
-    check((await h.status()).placed === 40 && bad.length === 0, `残り ${count} か国すべてで、その国の hold（持った瞬間）と placed（はまった時。最後の国は完成の音）を鳴らす` + (bad.length ? ' NG: ' + bad.join(',') : ''));
+    check((await h.status()).placed === 40 && bad.length === 0, `残り ${count} か国すべてで、その国の hold（持って動かし始めた瞬間）と placed（はまった時。最後の国は完成の音）を鳴らす` + (bad.length ? ' NG: ' + bad.join(',') : ''));
 
     // 完成: 紙吹雪と同時に完成の音
     await sleep(400);
