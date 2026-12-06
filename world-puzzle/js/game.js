@@ -27,10 +27,21 @@
  *   難易度の介助（自動ズーム・ヒントの光・持っている間の国境）を始める。動かさずに離したらタップで、ピースはトレイに戻り、
  *   その国の音フックを鳴らす（はめる判定・励まし・介助はしない）。はまったときは今まで通り placed だけで、音フックは鳴らさない。
  *
- * 描画は Canvas 3層:
+ * お助けアイコン（BRIEF5 世界版・BRIEF5R の自動提示。全レベル共通で、ズーム・光とも同時に効く）:
+ *   回の始めから自動で、トレイの左端のピースから1つずつ「正解の国のまわりの国に、その国自身のアイコン
+ *   （hint_icons/icon_{order2桁}.svg）」を出していく。1秒で1つ目、1.5秒ごとに1つ、最後から2秒で消して右隣のピースへ
+ *   （右端の次は左端）。出す順は 遠い国（輪1）→ 近い国（輪5）→ 4隅の囲み（輪6）で、囲みまで行くのは前半は毎回・
+ *   中盤はそのピースの2巡目から・後半は3巡目から（difficulty.js の params().icons）。ピースを持っても止めず切り替えない。
+ *   提示中のピースがはまったら打ち切って次へ、トレイを配り直したら左端から数え直す。どこに・どの順に出すかは hints.js
+ *   （WorldHints）。正解の国・日本（土台）には出さない。音声の ON/OFF とは無関係。固定UIは増やさない。
+ *
+ * 描画は Canvas 4層:
  *   #map  … 地図（土台はグレー、日本と、はまった国は緑）。画面より一回り大きく描いておき、
  *            パン・ピンチ中は描き直さずに CSS transform（GPU合成）で動かす。
  *            指を止めた／離したとき、ずれが大きくなったとき、国がはまったときだけ描き直す。
+ *   #hint … お助けアイコン（地図の部分だけの大きさ。地図と一緒に動く）。アイコンがある間だけ、表示・出ているアイコンが
+ *            変わったときに描き直す。SVG のアイコンは file:// で開くと Canvas を「汚染」する（画素を読めなくなる）ので、
+ *            #map・#fx（検証で画素を読む）とは別のキャンバスに描く
  *   #tray … 下部トレイ（レベルに応じて8〜4か国ずつ横並び）。配り直し・出し入れのときだけ描き直す
  *   #fx   … 持っているピース、はまった瞬間の光、ヒントの光、紙吹雪。前回描いた範囲だけ消して描く
  * 形状・最低サイズ化・吸着判定は geo.js（WorldGeo）、国名のひらがな帯は kana.js（WorldKana）。
@@ -59,6 +70,7 @@
 
   var Geo = window.WorldGeo;
   var Lv = window.WorldLevel;
+  var Hints = window.WorldHints || null; // お助けアイコン（hints.js）。読み込まれていなければアイコンなしで遊べる
 
   // 国名のひらがな表示（kana.js）。読み込まれていなくても、例外が起きてもゲームは止めない
   function kana(kind, arg) {
@@ -107,13 +119,16 @@
   var STALE_MS = 100;        // 操作中に描き直すときの最短間隔
   var STALE_K = [0.8, 1.3];  // 描いたときとの拡大率の比がこの範囲を外れたら描き直す
   // パン・ピンチの途中で描き直すときは、解像度を下げて（1 CSS px = 1 画素）軽く描く。指を止めたらくっきり描き直す
+  var HINT_IN_MS = 260, HINT_OUT_MS = 180; // お助けアイコンがふくらんで出る時間・消える時間
 
   var stage = document.getElementById('stage');
   var mapCanvas = document.getElementById('map');
+  var hintCanvas = document.getElementById('hint');
   var trayCanvas = document.getElementById('tray');
   var fxCanvas = document.getElementById('fx');
   var probe = document.getElementById('safe-probe');
   var mctx = mapCanvas.getContext('2d');
+  var hctx = hintCanvas ? hintCanvas.getContext('2d') : null;
   var tctx = trayCanvas.getContext('2d');
   var fctx = fxCanvas.getContext('2d');
 
@@ -146,6 +161,21 @@
   var lastInputAt = 0;
   var lastPointerType = '';
   var raf = 0;
+  // お助けアイコン（BRIEF5・BRIEF5R）
+  var hintReady = false;  // hints.js の下ごしらえができた（できなければアイコンなしで遊ぶ）
+  var hint = null;        // いま提示しているピース { t0, end, order, pass, cfg, list: [出すアイコン], until, surround }
+  var hintOld = null;     // 消えている途中の、前のピースの提示
+  var auto = null;        // 自動提示の進み { pos: 次に見るトレイの位置, nextAt: 次のピースを始める時刻 }
+  var hintPass = {};      // 国 order → この回で何巡目まで提示したか
+  var hintsOn = true;     // 検証用: 自動提示を止められる
+  var hintTimer = 0, hintDue = Infinity; // 次のアイコン・次のピースの時刻に描き直すためのタイマー
+  var hintAnim = false;   // アイコンがふくらんでいる／消えている途中
+  var hintImg = {};       // 国 order → { img, ok, bad, bmp: {大きさ: 描いておいた canvas} }
+  var hintPlans = {};     // 'order@全体表示の倍率' → hints.js の plan()（置き場所は全体表示の倍率で決まる）
+  var hintSig = '!';      // 最後に #hint を描いたときの状態（変わったときだけ描き直す。'!' = 次のフレームで必ず描き直す）
+  var hintDrawn = 0;      // 検証用: 最後に #hint に描いたアイコンの数
+  var hintLog = [];       // 検証用: 自動提示の出来事の記録（時刻の実測用。遊びには使わない。debug.hintLog() で読む）
+  var hintLogKey = '';    // 検証用: 最後に記録した「描いた提示とアイコンの数」
 
   var resolveReady;
   var ready = new Promise(function (r) { resolveReady = r; });
@@ -209,9 +239,11 @@
     while (L.M > 0 && (W + 2 * L.M) * (L.mapH + 2 * L.M) * L.dpr * L.dpr > MAX_CANVAS_PX) L.M = Math.floor(L.M * 0.8);
     // 地図は四方に M だけはみ出して描く（下側はトレイの裏に隠れる）
     sizeCanvas(mapCanvas, -L.M, -L.M, W + 2 * L.M, L.mapH + 2 * L.M);
+    if (hintCanvas) sizeCanvas(hintCanvas, 0, 0, W, L.mapH); // お助けアイコンは地図の部分だけ（トレイの上には出さない）
     sizeCanvas(trayCanvas, 0, L.mapH, W, L.trayH);
     sizeCanvas(fxCanvas, 0, 0, W, H);
     mapR.s = 0; // 描き直しが必要
+    hintSig = '!';
     fxPrev = null;
     layoutSlots();
     dirty.map = dirty.tray = dirty.fx = true;
@@ -286,6 +318,7 @@
       view.ty = L.mapH / 2 - c[1] * view.s;
       clampView();
     }
+    replanHints(); // 全体表示の倍率が変わったので、提示中のアイコンの置き場所・大きさを決め直す（時刻と巡はそのまま）
     lastInputAt = 0;
     schedule();
   }
@@ -312,6 +345,7 @@
     game.dealt.push(orders);
     layoutSlots();
     dirty.tray = true;
+    restartHints(t); // お助けアイコンの自動提示は左端のピースから数え直す（BRIEF5R 仕様6）
   }
 
   function hitTray(x, y) {
@@ -448,6 +482,7 @@
     a.it.state = 'placed';
     game.placed++;
     mapForce = true;
+    hintPlaced(a.country.order, t); // 提示中のピースなら打ち切って次へ（BRIEF5R 仕様6）
     flashes.push({ country: a.country, t0: t });
     kana('show', a.country.kana);
     dirty.map = dirty.tray = dirty.fx = true;
@@ -465,6 +500,7 @@
     game.done = true;
     game.batch = [];
     zoomHome = null;
+    stopHints(t); // 完成したらお助けアイコンの提示は終わり
     animateView(computeFit(), 900, true, t + 150);
     confetti = makeConfetti(t + 300);
     confettiCount++;
@@ -645,6 +681,219 @@
     return path;
   }
 
+  // ---------- お助けアイコン（BRIEF5 世界版） ----------
+  // 国 order のアイコン画像（hint_icons/icon_{order2桁}.svg。読み込めたら ok、読み込めなければ bad でそのアイコンは出さない）
+  function hintIcon(order) {
+    var h = hintImg[order];
+    if (h) return h;
+    h = hintImg[order] = { img: null, ok: false, bad: false, bmp: {} };
+    if (!Hints || !Hints.hasIcon(order) || typeof Image !== 'function') { h.bad = true; return h; }
+    var img = new Image();
+    img.onload = function () { h.ok = true; hintSig = '!'; schedule(); };
+    img.onerror = function () { h.bad = true; };
+    img.src = Hints.fileOf(order);
+    h.img = img;
+    return h;
+  }
+
+  // アイコンを端末 px の大きさ dpx で描いておいた canvas（毎フレーム SVG を描き直さないように。8px 刻み）
+  function hintBitmap(h, dpx) {
+    var k = Math.max(16, Math.ceil(dpx / 8) * 8);
+    if (!h.bmp[k]) {
+      var c = document.createElement('canvas');
+      c.width = c.height = k;
+      try { c.getContext('2d').drawImage(h.img, 0, 0, k, k); } catch (_) { /* 描けなくても遊びは続ける */ }
+      h.bmp[k] = c;
+    }
+    return h.bmp[k];
+  }
+
+  // 正解の国 order のアイコンの置き場所（全体表示の倍率ごとに1回だけ計算する。計算できなければアイコンなしで次へ進む）
+  function planFor(order) {
+    var s = view.fitS, key = order + '@' + s;
+    if (hintPlans[key]) return hintPlans[key];
+    var pl = null;
+    try { pl = Hints.plan(world, order, { s: s }); } catch (_) { pl = null; }
+    hintPlans[key] = pl || { order: order, approach: [], corners: [] };
+    return hintPlans[key];
+  }
+
+  function timelineFor(cfg, order, pass) {
+    try { return Hints.timeline(cfg, planFor(order), pass); } catch (_) { return { surround: false, icons: [], until: cfg.start }; }
+  }
+
+  // ---------- 自動提示（BRIEF5R） ----------
+  // 新しいトレイを配った（回の始め・補充）: 前の提示を消し、左端のピースから数え直す
+  function restartHints(t) {
+    endHints(t, 'restart');
+    auto = { pos: 0, nextAt: t };
+    prefetchPlans();
+  }
+
+  // トレイのピースのアイコンの置き場所を、提示の番が来る前に少しずつ計算しておく（iPad で提示の始まりにカクつかないように）
+  function prefetchPlans() {
+    if (!hintReady || !Hints) return;
+    var list = game.batch.map(function (it) { return it.country.order; });
+    function next() {
+      var o = list.shift();
+      if (o == null || !world) return;
+      planFor(o);
+      if (list.length) setTimeout(next, 40);
+    }
+    setTimeout(next, 150);
+  }
+
+  // 自動提示をやめる（完成したとき）
+  function stopHints(t) {
+    endHints(t, 'stop');
+    auto = null;
+  }
+
+  // 検証用: 自動提示の出来事を記録する（ページの時計 performance.now() の時刻で。e2e-icon.cjs が規定の時刻と突き合わせる）。
+  //   begin = 提示開始（t0・各アイコンの予定時刻・囲みか）、draw = 出ているアイコンの数が変わって描いたフレーム、
+  //   end = 消し始め（why: until = 最後から2秒、placed = はまった、restart = 配り直し、stop = 完成、off = 検証用の停止）、
+  //   wake = 次の時刻に掛けたタイマーが発火した（due = 狙った時刻）。記録するだけで、提示の進み方は変えない
+  function hintNote(ev, t, h, extra) {
+    var e = { ev: ev, t: t };
+    if (h) { e.order = h.order; e.pass = h.pass; e.t0 = h.t0; }
+    if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) e[k] = extra[k];
+    hintLog.push(e);
+    if (hintLog.length > 6000) hintLog.splice(0, hintLog.length - 5000);
+  }
+
+  // いまの提示を消し始める（HINT_OUT_MS で薄くして消す）
+  function endHints(t, why) {
+    if (!hint) return;
+    hintNote('end', t, hint, { why: why || '', el: t - hint.t0, until: hint.until, shown: shownCount(hint, t) });
+    hint.end = t;
+    hintOld = hint;
+    hint = null;
+    hintSig = '!';
+  }
+
+  // 提示を進める（毎フレーム）: 1ピース分が終わったら消して次へ。次のピースはトレイの右隣（右端の次は左端）の、まだはまっていないピース。
+  // ピースを持っていても止めず切り替えない（BRIEF5R 仕様3）
+  function stepHints(t) {
+    if (!hintsOn || !hintReady || !auto || game.done || !lv.P || !lv.P.icons) return;
+    if (hint && t - hint.t0 >= hint.until) { endHints(t, 'until'); auto.nextAt = t; }
+    if (hint || t < auto.nextAt) return;
+    var n = game.batch.length;
+    for (var k = 0; k < n; k++) {
+      var i = (auto.pos + k) % n, it = game.batch[i];
+      if (it.state === 'placed' || (active && active.it === it && active.phase === 'snap')) continue; // はまった・はまる途中
+      auto.pos = (i + 1) % n;
+      beginHints(it.country, t);
+      return;
+    }
+    auto.nextAt = Infinity; // 残っていない（次の配り直しを待つ）
+  }
+
+  // ピース c の提示を始める: 何巡目かを数え、出すアイコンと時刻を決める
+  function beginHints(c, t) {
+    var cfg = lv.P.icons, pass = (hintPass[c.order] || 0) + 1;
+    hintPass[c.order] = pass;
+    var tl = timelineFor(cfg, c.order, pass);
+    tl.icons.forEach(function (it) { hintIcon(it.order); });
+    hint = { t0: t, end: 0, order: c.order, pass: pass, cfg: cfg, list: tl.icons, until: tl.until, surround: tl.surround };
+    hintSig = '!';
+    hintNote('begin', t, hint, { until: tl.until, surround: tl.surround, at: tl.icons.map(function (it) { return it.at; }), kind: tl.icons.map(function (it) { return it.kind; }) });
+  }
+
+  // 画面の大きさが変わった: 提示中のアイコンの置き場所・大きさを、新しい全体表示の倍率で決め直す（時刻と巡はそのまま）
+  function replanHints() {
+    hintOld = null;
+    hintSig = '!';
+    if (!hint || !world) return;
+    var tl = timelineFor(hint.cfg, hint.order, hint.pass);
+    hint.list = tl.icons;
+    hint.until = tl.until;
+    hint.surround = tl.surround;
+  }
+
+  // 提示中のピースがはまった: 打ち切って次のピースへ
+  function hintPlaced(order, t) {
+    if (!hint || hint.order !== order) return;
+    endHints(t, 'placed');
+    if (auto) auto.nextAt = t;
+  }
+
+  // 次に描き直す時刻（次のアイコン・1ピース分の終わり・次のピースの始まり）にタイマーを掛ける
+  function wakeHints(t) {
+    var at = Infinity;
+    if (hint) {
+      var el = t - hint.t0;
+      for (var i = 0; i < hint.list.length; i++) if (hint.list[i].at > el) at = Math.min(at, hint.t0 + hint.list[i].at);
+      at = Math.min(at, hint.t0 + hint.until);
+    } else if (auto && hintsOn && hintReady && !game.done && auto.nextAt > t) at = auto.nextAt;
+    if (!(at < Infinity) || (hintTimer && hintDue <= at)) return;
+    if (hintTimer) clearTimeout(hintTimer);
+    hintDue = at;
+    hintTimer = setTimeout(function () { hintNote('wake', now(), null, { due: at }); hintTimer = 0; hintDue = Infinity; schedule(); }, Math.max(0, at - t) + 4);
+  }
+
+  function clearHintTimer() {
+    if (hintTimer) clearTimeout(hintTimer);
+    hintTimer = 0;
+    hintDue = Infinity;
+  }
+
+  function shownCount(h, t) {
+    var el = (h.end || t) - h.t0, n = 0;
+    for (var i = 0; i < h.list.length; i++) if (h.list[i].at <= el) n++;
+    return n;
+  }
+
+  // アイコンの画面上の大きさ[px]（置く国の表示上の太さに合わせ、上限・下限つき。全体表示より地図の上で大きくはならない）
+  function hintSize(it) { return Hints.iconPx(it.c, view.s); }
+
+  // #hint にアイコンを描く。表示（パン・拡大）・出ているアイコン・消え方が変わったときだけ描き直す
+  function drawHintLayer(t) {
+    if (!hctx) return;
+    if (hintOld && t - hintOld.end >= HINT_OUT_MS) hintOld = null;
+    var sig = (hint || hintOld) ? [view.s, view.tx, view.ty, hint ? hint.order + ':' + hint.pass + ':' + shownCount(hint, t) : '-', hintOld ? 'o' : '-'].join(',') : '';
+    var key = hint ? hint.order + ':' + hint.pass + ':' + shownCount(hint, t) : '-';
+    if (key !== hintLogKey) { hintLogKey = key; if (hint) hintNote('draw', t, hint, { el: t - hint.t0, shown: shownCount(hint, t) }); } // 検証用の記録
+    if (sig === hintSig && !hintAnim) return;
+    hintSig = sig;
+    hintAnim = false;
+    hintDrawn = 0;
+    var c = hctx, d = L.dpr;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1;
+    c.clearRect(0, 0, hintCanvas.width, hintCanvas.height);
+    if (!hint && !hintOld) return;
+    c.setTransform(d, 0, 0, d, 0, 0);
+    c.imageSmoothingEnabled = true;
+    try { c.imageSmoothingQuality = 'high'; } catch (_) { /* noop */ }
+    if (hintOld) drawHintSet(c, t, hintOld);
+    if (hint) drawHintSet(c, t, hint);
+    c.globalAlpha = 1;
+  }
+
+  // 提示 h のアイコンを描く（出る時刻を過ぎたものを、ふくらませながら。消えている途中は時刻を止めて薄くする）
+  function drawHintSet(c, t, h) {
+    var d = L.dpr, el = (h.end || t) - h.t0, fade = 1;
+    if (h.end) {
+      fade = 1 - (t - h.end) / HINT_OUT_MS;
+      if (fade <= 0) return;
+      hintAnim = true;
+    }
+    for (var i = 0; i < h.list.length; i++) {
+      var it = h.list[i];
+      if (it.at > el) continue;
+      var ic = hintIcon(it.order);
+      if (!ic.ok) continue;
+      var k = clamp((el - it.at) / HINT_IN_MS, 0, 1);
+      if (k < 1 && !h.end) hintAnim = true;
+      var sc = toScreen(it.x, it.y), size = hintSize(it);
+      if (sc[0] + size / 2 < 0 || sc[0] - size / 2 > L.W || sc[1] + size / 2 < 0 || sc[1] - size / 2 > L.mapH) continue; // 表示範囲の外
+      var w = size * (0.4 + 0.6 * easeOutCubic(k)); // ふくらんで出る（最後の大きさより大きくはしない）
+      c.globalAlpha = fade * clamp(k / 0.6, 0, 1);
+      c.drawImage(hintBitmap(ic, size * d), sc[0] - w / 2, sc[1] - w / 2, w, w);
+      hintDrawn++;
+    }
+  }
+
   // ---------- 難易度: レベルの保存と回の始まり ----------
   function loadLevel() {
     try {
@@ -680,6 +929,10 @@
     flashes.length = 0;
     pointers.clear();
     gesture = null;
+    hint = hintOld = auto = null; // お助けアイコン: 巡の数も数え直す（配ったときに左端から始まる）
+    hintPass = {};
+    clearHintTimer();
+    hintSig = '!';
     voice('stop');
     kana('clear');
     kana('dodge', null);
@@ -1079,9 +1332,13 @@
     }
     if (flashes.length || glow) { dirty.fx = true; more = true; }
     if (confetti) { stepConfetti(t); dirty.fx = true; more = true; }
+    stepHints(t);
+    drawHintLayer(t); // お助けアイコン（地図と一緒に動くので、表示が変わったフレームでも描き直す）
+    if (hintAnim) more = true;
     if (dirty.map) { dirty.map = updateMap(t); if (dirty.map) more = true; }
     if (dirty.tray) { dirty.tray = drawTray(t); if (dirty.tray) more = true; }
     if (dirty.fx) { drawFx(t); dirty.fx = false; }
+    wakeHints(t);
     if (more) schedule();
   }
 
@@ -1214,6 +1471,12 @@
     view.s = fit.s; view.tx = fit.tx; view.ty = fit.ty; view.fitS = fit.s;
     // 最低サイズ化: 最初の全体表示の倍率で、小さい対象国の拡大率を決める（以後一定。レベルでも変えない）
     Geo.setMagnification(world, fit.s);
+    // お助けアイコン（BRIEF5）: 国ごとの置ける点の下ごしらえ（拡大率が決まった後）と、38枚の画像の読み込み。
+    // 下ごしらえに失敗したら（hints.js が無い・#hint が無いときも）アイコンなしで遊ぶ
+    if (Hints && hctx) {
+      try { Hints.prepare(world); hintReady = true; } catch (_) { hintReady = false; }
+      if (hintReady) Hints.iconOrders().forEach(hintIcon);
+    }
     // 保存してあるレベルで回を始める（出題順・トレイの数はレベルで決まる。L1–40 は order 1〜40 の固定順）
     startRound(lv.saved);
 
@@ -1495,6 +1758,69 @@
         if (!c) return null;
         var len = function (lines) { return (lines || []).reduce(function (s, l) { for (var i = 2; i < l.length; i += 2) s += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]); return s; }, 0); };
         return { coast: len(c.coastLines), inner: len(c.innerLines) };
+      },
+      // お助けアイコン（BRIEF5・BRIEF5R）の確認用。current = いま提示しているピース、fading = 消えている途中の前のピース。
+      // icons の x, y は画面の位置、size は画面の大きさ[px]、wx, wy は投影座標、px は全体表示での大きさ、shown は出ているか
+      hints: function () {
+        var t = now();
+        function desc(h) {
+          if (!h) return null;
+          var el = (h.end || t) - h.t0;
+          return {
+            order: h.order, iso: world.byOrder[h.order].iso, pass: h.pass, surround: h.surround, elapsed: el, until: h.until, ended: !!h.end,
+            t0: h.t0, now: t, // 検証用: 提示を始めた時刻と、この問い合わせの時刻（ページの時計。debug.hintLog() の時刻と同じ物差し）
+            cfg: Object.assign({}, h.cfg),
+            icons: h.list.map(function (it) {
+              var sc = toScreen(it.x, it.y);
+              return {
+                order: it.order, iso: it.iso, kind: it.kind, ring: it.ring, dir: it.dir || null, sub: !!it.sub, at: it.at,
+                shown: it.at <= el && !h.end, loaded: !!(hintImg[it.order] && hintImg[it.order].ok),
+                x: sc[0], y: sc[1], size: Hints ? hintSize(it) : 0, px: it.px, wx: it.x, wy: it.y, r: it.r, d: it.d
+              };
+            })
+          };
+        }
+        return {
+          enabled: hintsOn, ready: hintReady, current: desc(hint),
+          fading: hintOld && t - hintOld.end < HINT_OUT_MS ? desc(hintOld) : null,
+          tray: game.batch.map(function (it) { return { order: it.country.order, state: it.state }; }),
+          passes: Object.assign({}, hintPass), auto: auto ? { pos: auto.pos, nextAt: auto.nextAt } : null, drawn: hintDrawn
+        };
+      },
+      // 正解の国 order の pass 巡目の提示の予定（今のレベルの params().icons と全体表示の倍率で。置き場所は画面の位置も添える）
+      hintPlan: function (order, pass) {
+        if (!hintReady || !lv.P) return null;
+        var pl = planFor(order), tl = timelineFor(lv.P.icons, order, pass || 1);
+        return {
+          order: order, surround: tl.surround, until: tl.until, reach: pl.reach, members: pl.members, adjacent: pl.adjacent, skipped: pl.skipped,
+          icons: tl.icons.map(function (it) { var sc = toScreen(it.x, it.y); return { order: it.order, iso: it.iso, kind: it.kind, ring: it.ring, dir: it.dir || null, sub: !!it.sub, at: it.at, x: sc[0], y: sc[1], wx: it.x, wy: it.y, r: it.r, px: it.px, d: it.d }; })
+        };
+      },
+      // 自動提示を止める／戻す（ほかの易化を確かめるときにアイコンを出さないように）
+      autoHints: function (on) {
+        hintsOn = !!on;
+        if (!hintsOn) { endHints(now(), 'off'); hintOld = null; clearHintTimer(); }
+        else if (!game.done && game.batch.length) restartHints(now()); // 戻したら左端のピースから
+        hintSig = '!';
+        schedule();
+        return hintsOn;
+      },
+      // 自動提示の出来事の記録（hintNote の begin・draw・end・wake。時刻はページの時計）。e2e-icon.cjs が規定の時刻との突き合わせに使う
+      hintLog: function () { return hintLog.slice(); },
+      // #hint の画面 (x, y) の色 [r, g, b, a]（file:// で開いたときは SVG で汚染されていて読めないので null）
+      hintPixel: function (x, y) {
+        if (!hctx) return null;
+        try { var d = L.dpr, a = hctx.getImageData(Math.round(x * d), Math.round(y * d), 1, 1).data; return [a[0], a[1], a[2], a[3]]; } catch (_) { return null; }
+      },
+      // 国 order の表示上の形（最低サイズ化した国は拡大後）の内側の点（画面の位置）。アイコンが正解の国に重なっていないかを見るのに使う
+      countryPoints: function (order) {
+        if (!hintReady) return [];
+        var D = Hints.prepare(world).byOrder[order];
+        return D ? D.all.map(function (p) { var sc = toScreen(p.x, p.y); return { x: sc[0], y: sc[1] }; }) : [];
+      },
+      // 38枚のアイコン画像の読み込みの状態
+      hintIcons: function () {
+        return Hints ? Hints.iconOrders().map(function (o) { var h = hintImg[o]; return { order: o, file: Hints.fileOf(o), ok: !!(h && h.ok), bad: !!(h && h.bad) }; }) : [];
       },
       hasConfetti: function () { return !!confetti; },
       confettiCount: function () { return confettiCount; },
