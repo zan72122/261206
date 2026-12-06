@@ -24,8 +24,10 @@ const { chromium } = require('playwright');
 
 const outDir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'world-puzzle-e2e-'));
 fs.mkdirSync(outDir, { recursive: true });
-const url = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
-const root = pathToFileURL(path.join(__dirname, '..')).href;
+// 環境変数 WORLD_E2E_URL に http(s) の URL（例: http://127.0.0.1:8000/world-puzzle/）を渡すと、
+// file:// の代わりにそこを開く（GitHub Pages と同じ HTTP 配信での確認用）。外部アクセスの判定はその URL の配下かどうかで行う。
+const url = process.env.WORLD_E2E_URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+const root = process.env.WORLD_E2E_URL ? new URL('.', process.env.WORLD_E2E_URL).href : pathToFileURL(path.join(__dirname, '..')).href;
 
 let failures = 0;
 function check(cond, msg) {
