@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<g stroke-linejoin="round" stroke-linecap="round">
+<g fill="#ffffff" stroke="#ffffff" stroke-width="8.4">
+<rect x="15" y="45" width="5" height="14" rx="2"/>
+<rect x="21" y="46" width="5" height="13" rx="2"/>
+<rect x="31" y="46" width="5" height="13" rx="2"/>
+<rect x="37" y="45" width="5" height="14" rx="2"/>
+<ellipse cx="12.5" cy="37" rx="3" ry="4"/>
+<ellipse cx="28" cy="41" rx="16" ry="9.5"/>
+<path d="M35 40 L37 17 C 37 13, 45 13, 45 17 L43 38 Z"/>
+<path d="M38.5 12.5 L37.5 5.5 L41.5 10.5 Z"/>
+<path d="M42 11 L43.5 4.5 L45.5 11 Z"/>
+<path d="M36.5 17 C 36.5 12, 40 9.5, 44 10 C 48 10.5, 54 13, 54.5 16 C 55 19, 51 20.5, 47 20 L44 21 Z"/>
+</g>
+<rect x="21" y="46" width="5" height="13" rx="2" fill="#efe2cc" stroke="#2b2320" stroke-width="3.2"/>
+<rect x="31" y="46" width="5" height="13" rx="2" fill="#efe2cc" stroke="#2b2320" stroke-width="3.2"/>
+<rect x="15" y="45" width="5" height="14" rx="2" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+<rect x="37" y="45" width="5" height="14" rx="2" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+<ellipse cx="12.5" cy="37" rx="3" ry="4" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+<ellipse cx="28" cy="41" rx="16" ry="9.5" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M35 40 L37 17 C 37 13, 45 13, 45 17 L43 38 Z" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M38.5 12.5 L37.5 5.5 L41.5 10.5 Z" fill="#fff6dc" stroke="#2b2320" stroke-width="2.6"/>
+<path d="M42 11 L43.5 4.5 L45.5 11 Z" fill="#fff6dc" stroke="#2b2320" stroke-width="2.6"/>
+<path d="M36.5 17 C 36.5 12, 40 9.5, 44 10 C 48 10.5, 54 13, 54.5 16 C 55 19, 51 20.5, 47 20 L44 21 Z" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M17 33 C 22 31, 32 31, 36 33 L35 44 C 29 45.5, 23 45.5, 18 44 Z" fill="#e8392f" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M17.4 37 L35.7 37 L35.5 39.6 L17.6 39.6 Z" fill="#ffd43b"/>
+<path d="M17.8 41.5 L35.3 41.5 L35.2 43 L17.9 43 Z" fill="#4cb648"/>
+<path d="M36.6 26.5 L43.9 26.5 L43.7 29.5 L36.3 29.5 Z" fill="#f06a8a"/>
+<circle cx="47" cy="14.5" r="1.4" fill="#2b2320"/>
+<circle cx="53.3" cy="16.3" r="0.9" fill="#2b2320"/>
+</g>
+</svg>
