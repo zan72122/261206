@@ -8,8 +8,11 @@
 |---|---|---|
 | 2026-12-06 | 形状処理 `js/geo.js`（メルカトル・±80度クリップ・面積最大ポリゴン基準の中心・最低サイズ化・吸着判定・自己検証） | 済 |
 | 2026-12-06 | ゲーム本体 `js/game.js`・`js/kana.js`・`index.html`、素材の `<script>` 用ラッパー `data/world_countries_simplified.js` | 済 |
-| 2026-12-06 | 検証 `tools/verify.mjs`（Node）・`tools/e2e.cjs`（Playwright 実ドラッグ） | 作業中 |
-| 2026-12-06 | ルート index.html からのリンク | 未 |
+| 2026-12-06 | 検証 `tools/verify.mjs`（Node）・`tools/e2e.cjs`（Playwright 実ドラッグ） | 済（どちらも全項目 OK） |
+| 2026-12-06 | ルート index.html からのリンク（3枚目のカード、サムネイル `thumb.svg`） | 済 |
+
+BRIEF には「ルート index.html を変更しない」とあるが、依頼者からの明示の指示によりリンク（カード1枚）だけを追加した。
+既存の `pref-puzzle/`・`okinawa-puzzle/` には手を入れていない。
 
 ## ファイル
 
@@ -19,7 +22,11 @@
 - `js/kana.js` … 国名のひらがな帯と ON/OFF（`window.WorldKana`）
 - `data/world_countries_simplified.geojson` … 素材（唯一の形状データ。変更しない）
 - `data/world_countries_simplified.js` … 上の GeoJSON を `<script>` で読めるように包んだもの（`node tools/build-data.mjs` で生成）
-- `tools/` … 生成・検証スクリプト
+- `thumb.svg` … ルート index.html のカード用の世界地図（`node tools/build-thumb.mjs` で素材から生成。緑の陸地に白い境界線、南極なし）
+- `tools/build-data.mjs` … 上の `.js` ラッパーを作る
+- `tools/build-thumb.mjs` … `thumb.svg` を作る
+- `tools/verify.mjs` … データと判定の検証（Node だけで動く）
+- `tools/e2e.cjs` … ブラウザでの実ドラッグ検証（Playwright）
 
 ## 実装メモ（BRIEF の各仕様をどう実装したか）
 
@@ -59,3 +66,14 @@ node world-puzzle/tools/e2e.cjs /tmp/world-e2e
 ```
 
 ブラウザのコンソールからは `WorldPuzzle.selfTest()`（全40か国のデータと判定）、`WorldPuzzle.autoSolve()`（実際のドロップ処理で全部はめる）。
+
+### 最新の結果（2026-12-06）
+
+- `verify.mjs`: OK（全40か国、判定 13680 件。素材225フィーチャ・order とひらがなが BRIEF の表と一致・±80度クリップ・
+  180度で分かれた部分の側・iPad 横の各倍率で「正解位置で吸着／国1つ分ずれ・他の対象国の位置で吸着しない」・音や外部 URL なし ほか）
+- `e2e.cjs`（iPad 横 1366×1024・DPR2、タッチ操作）: すべて OK
+  - トレイに4つずつ均一表示 → 持って地図へ近づくと実寸（拡大国は拡大後）へ → トレイへ戻すと均一表示
+  - 違う場所・国1つ分ずれ・他の対象国の位置（オランダをドイツの位置など）ではまらずトレイへ戻る
+  - 全40か国を order 通りに指でドラッグしてはめる（複数ポリゴンの国・180度をまたぐロシア／アメリカ／ニュージーランドも一体で吸着）
+  - 重ね順（はめたフランスが拡大スイスに欠けない、など）、ひらがな帯の表示と ON/OFF、パン・ピンチ、完成演出、画面サイズ変更、外部通信・音・コンソールエラーなし
+- ルート index.html: ローカル HTTP サーバーで3枚のカードが表示され、世界のカードから `world-puzzle/` に遷移して遊べることを確認
