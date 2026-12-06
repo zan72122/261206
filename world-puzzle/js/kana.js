@@ -8,10 +8,10 @@
  *   最後に持った国のまま。はめた後も、次のピースを持つまで残る。
  * - 右上の「あ」ボタン（大人向け）で ON/OFF。初期は ON、設定は localStorage に保存。
  *   OFF の間は帯ごと隠す。ON に戻したときは、直前の国名をすぐ出す。
- *   固定UIは「あ」と、その右の音声ボタン（voice.js、BRIEF2）の2つ。音声の ON/OFF とは互いに影響しない。
+ *   固定UIは左から レベル（level.js、BRIEF3）・「あ」・音声ボタン（voice.js、BRIEF2）の3つ。音声・レベルとは互いに影響しない。
  * - 帯は #stage の中、持っているピースを描く #fx の下に置く（ピースが帯に隠れない）。触っても地図の操作を
- *   邪魔しない（pointer-events: none）。右上のボタンと重なる狭い画面では、ボタンの段の下に下げる
- *   （「あ」は2つのボタンの左側なので、「あ」と比べれば音声ボタンとの重なりも避けられる）。
+ *   邪魔しない（pointer-events: none）。右上のボタン（3つのうち最も左のレベルのボタンまで）と重なる狭い画面では、
+ *   ボタンの段の下に下げる。
  *   持って動かしているピースが帯にかかる間だけ、帯を薄くして下の地図を見せる（WorldKana.dodge(ピースの画面上の範囲)）。
  */
 (function (root, factory) {
@@ -71,15 +71,20 @@
     place();
   }
 
-  // 右上のボタン（「あ」とその右の音声）と横に重なるときは、ボタンの段の下に下げる
+  // 右上のボタン（左から レベル（BRIEF3）・「あ」・音声）と横に重なるときは、ボタンの段の下に下げる
   function place() {
     if (band.hidden) return;
     band.classList.remove('low');
-    if (!button) return;
-    var q = button.getBoundingClientRect();
-    if (!q.width) return;
+    var left = Infinity, bottom = -Infinity;
+    Array.prototype.forEach.call(doc.querySelectorAll('#voice-toggle, #kana-toggle, #level-toggle'), function (b) {
+      var q = b.getBoundingClientRect();
+      if (!q.width) return;
+      left = Math.min(left, q.left);
+      bottom = Math.max(bottom, q.bottom);
+    });
+    if (left === Infinity) return;
     var top = band.offsetTop, right = band.offsetLeft + band.offsetWidth;
-    if (right > q.left - GAP && top < q.bottom + GAP) band.classList.add('low');
+    if (right > left - GAP && top < bottom + GAP) band.classList.add('low');
   }
 
   function setDodge(on) {
@@ -120,6 +125,11 @@
 
   band.addEventListener('animationend', function () { band.classList.remove('pop'); });
   root.addEventListener('resize', place);
+  // レベルのボタン（level.js）の数字が変わって幅が変わったら置き直す
+  var lvBtn = doc.getElementById('level-toggle');
+  if (lvBtn && typeof root.MutationObserver === 'function') {
+    new root.MutationObserver(place).observe(lvBtn, { childList: true, subtree: true, characterData: true });
+  }
 
   if (button) {
     button.addEventListener('click', function (e) {
