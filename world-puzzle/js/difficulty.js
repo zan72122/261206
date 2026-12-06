@@ -18,6 +18,11 @@
  *
  * 海岸線（大陸・島の外形）・日本（土台）・はまった国の輪郭はどのレベルでも描く（game.js）。
  * 外した易化は以後ずっと外したまま（どの軸も、レベルが上がって易しくなることはない。tools/verify.mjs で確かめる）。
+ *
+ * お助けアイコン（BRIEF5 世界版・BRIEF5R）は独立したフェーズではなく全レベル共通（ズーム・光とも同時に効く）。
+ * レベル帯で変わるのは「4隅の囲みまで行くのが、そのピースの何巡目の提示からか」だけ（params().icons）:
+ *   L1–33 前半 = 毎回 / L34–66 中盤 = 2巡目から / L67–99 後半 = 3巡目から。ペースはどのレベルも同じ。
+ *   どこに・どの順に出すかは hints.js、いつ・どのピースを出すかは game.js。
  */
 (function (root, factory) {
   var api = factory();
@@ -141,7 +146,33 @@
       : L <= 95 ? { mode: 'held', near: 0, faint: 0 }
       : { mode: 'none', near: 0, faint: FAINT[L - 96] };
     p.phase = L <= 25 ? 'zoom' : L <= 40 ? 'glow' : L <= 50 ? 'group' : L <= 62 ? 'batch' : L <= 75 ? 'faces' : 'border';
+    p.icons = iconBand(L);
     return p;
+  }
+
+  /*
+   * お助けアイコン（BRIEF5 世界版 → BRIEF5R の自動提示）。どのフェーズにも付く（ズームや光とも同時に効く）。
+   * ペースはレベル帯と無関係の固定（ICON_PACE。BRIEF5R のむぎ設計「速い固定ペース」、都道府県版と同じ）。1ピース分の提示を始めてから
+   *   start: 1つ目のアイコンを出すまで[ms]   step: 次のアイコンまで[ms]
+   *   hold : 最後のアイコン（囲みまで行くときは4隅の最後）を出してから、消して次のピースへ移るまで[ms]
+   *   perRing: 輪1〜5 のそれぞれから出す国の数の上限（BRIEF5R「各輪から最大2か国」）
+   * レベル帯（BRIEF5 の区切り。BRIEF3 の配分に合わせた 前半 L1–33・中盤 L34–66・後半 L67–99）で変わるのは
+   *   surroundFrom: そのピースの何巡目の提示から4隅の囲み（輪6）まで行くか（それより前は輪5 = 囲みの一歩手前で止める）
+   */
+  var ICON_PACE = { start: 1000, step: 1500, hold: 2000, perRing: 2 };
+  var ICON_BANDS = [
+    { band: 'early', to: 33, surroundFrom: 1 },
+    { band: 'mid', to: 66, surroundFrom: 2 },
+    { band: 'late', to: 99, surroundFrom: 3 }
+  ];
+  function iconBand(L) {
+    for (var i = 0; i < ICON_BANDS.length; i++) {
+      var b = ICON_BANDS[i];
+      if (L <= b.to) {
+        return { band: b.band, surroundFrom: b.surroundFrom, start: ICON_PACE.start, step: ICON_PACE.step, hold: ICON_PACE.hold, perRing: ICON_PACE.perRing };
+      }
+    }
+    return null;
   }
 
   /*
@@ -321,6 +352,7 @@
   //           （不透明度×点灯時間を L26 で 1 とする）、どちらもなければ 0。L25 はわずかに半球寄りに寄るので L25 ≥ 1 = L26
   //   fixed : 固定順のまま残す先頭の数 / batch : トレイの数 / bias : 顔ぶれ
   //   border: 常時 4 > 周辺 3.x（周辺の国が多いほど大きい）> 全体 2 > 非表示 1 + 輪郭の濃さ
+  //   icons : お助けアイコンの4隅の囲みまで行くのが何巡目からかの逆数（早いほど大きい。ペースはどのレベルも同じ）
   function borderRank(b) {
     var base = BORDER_ORDER.length - BORDER_ORDER.indexOf(b.mode);
     return base + (b.mode === 'near' ? Math.min(b.near, 9) / 10 : 0) + (b.faint || 0);
@@ -335,7 +367,7 @@
     } else if (P.glow) {
       place = (P.glow.opacity * P.glow.duration) / (0.35 * 2500);
     }
-    return { place: place, fixed: P.fixed, batch: P.batch, bias: P.bias, border: borderRank(P.border) };
+    return { place: place, fixed: P.fixed, batch: P.batch, bias: P.bias, border: borderRank(P.border), icons: 1 / P.icons.surroundFrom };
   }
 
   return {
@@ -345,6 +377,8 @@
     FACE_K: FACE_K,
     NEAR_ALL: NEAR_ALL,
     FAINT: FAINT,
+    ICON_PACE: ICON_PACE,
+    ICON_BANDS: ICON_BANDS,
     REGIONS: REGIONS,
     REGION_OF: REGION_OF,
     LAND: LAND,
