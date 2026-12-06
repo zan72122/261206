@@ -23,6 +23,11 @@
  * レベル帯で変わるのは「4隅の囲みまで行くのが、そのピースの何巡目の提示からか」だけ（params().icons）:
  *   L1–33 前半 = 毎回 / L34–66 中盤 = 2巡目から / L67–99 後半 = 3巡目から。ペースはどのレベルも同じ。
  *   どこに・どの順に出すかは hints.js、いつ・どのピースを出すかは game.js。
+ *
+ * やさしいモード（BRIEF8 世界版、2歳向け）はレベル1〜99 とは別の独立モード（easyParams）。介助はレベル1と同じ最強側
+ *（自動ズームは地域の範囲そのもの・トレイ8個・BRIEF.md の固定順・境界線は常時・お助けアイコンは前半帯・ヒントの光なし）に、
+ * 強い吸着（通常の EASY.snap 倍の範囲ではまる）と、ドラッグ中に正解の位置が近さに応じて光る介助（game.js）を足したもの。
+ * レベルの進み・保存には関わらない（都道府県版 pref-puzzle/js/difficulty.js の easyParams と同じ形）。
  */
 (function (root, factory) {
   var api = factory();
@@ -173,6 +178,21 @@
       }
     }
     return null;
+  }
+
+  /*
+   * やさしいモード（BRIEF8）。レベル1〜99 とは別の独立モードで、レベルの進み・保存には関わらない。
+   *   base : 介助の元にするレベル（最強側 = レベル1 = BRIEF3 の L1 設定そのまま。自動ズームは地域の bbox・トレイ8個・
+   *          固定順・境界線は常時・お助けアイコンは前半帯（毎回4隅の囲みまで）・ヒントの光なし）
+   *   snap : 吸着の範囲を通常（geo.js の snapTolerance）の何倍にするか（BRIEF8 の目安 2.5〜3倍。都道府県版と同じ 2.75）
+   * 出題順も base のレベルで作る（makeOrder(EASY.base) = BRIEF.md の固定順）。
+   */
+  var EASY = { base: MIN, snap: 2.75 };
+  function easyParams() {
+    var p = params(EASY.base);
+    p.easy = true;
+    p.snap = EASY.snap;
+    return p;
   }
 
   /*
@@ -379,6 +399,8 @@
     FAINT: FAINT,
     ICON_PACE: ICON_PACE,
     ICON_BANDS: ICON_BANDS,
+    EASY: EASY,
+    easyParams: easyParams,
     REGIONS: REGIONS,
     REGION_OF: REGION_OF,
     LAND: LAND,
