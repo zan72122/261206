@@ -3,14 +3,17 @@
 //   node tools/e2e.cjs [スクリーンショットの出力先]
 //
 // Playwright が必要（npm i -D playwright && npx playwright install chromium）。
-// iPad Pro 横画面（1366×1024、Retina）相当で index.html を file:// で直接開き、次を確認する:
+// iPad Pro 横画面（1366×1024、Retina）相当で index.html を file:// で直接開き、次を確認する。
+// 基本の遊びを確かめるため、レベル 40（BRIEF3。出題順は BRIEF.md の固定順そのもの・自動ズームなし・境界線は常に表示・
+// トレイは8か国ずつ・ヒントの光は最弱の 0.05／0.6秒で地図の画素には影響しない）を保存した状態で開く
+// （難易度ごとの確認は tools/e2e-level.cjs）:
 //   - 外部リソースへのアクセスがない／コンソールエラーがない（まだ audio/ に置かれていない音声の
 //     「Failed to load resource」だけは除く。BRIEF2: 読み込めない音声は無音で続行）
 //   - 音（BRIEF2 が BRIEF.md の「音なし」を上書き）: ページを開いただけでは鳴らさない・ユーザーが触った後だけ・
 //     audio/ の相対パス（と解錠用の無音）だけ・Web Audio と読み上げは使わない。場面ごとの音は tools/e2e-voice.cjs
-//   - 固定UIは右上の「あ」と音声の2つのボタンだけで、重ならない。画面の文字は「あ」と、ひらがな帯だけ
+//   - 固定UIは右上の音声・「あ」・レベルの3つのボタンだけで、重ならない。画面の文字は「あ」・レベルの数字と、ひらがな帯だけ
 //   - 土台: 対象国はグレー、日本は最初から緑。±180度で分かれたチュクチは左上端にある
-//   - トレイは order の固定順で 4か国ずつ（1〜4, 5〜8, …, 37〜40）、トレイ内は左から order 順、各ピースは均一表示
+//   - トレイは order の固定順でレベルの数ずつ（L40 は 8か国ずつ: 1〜8, 9〜16, …, 33〜40）、トレイ内は左から order 順、各ピースは均一表示
 //   - 持って地図へ近づくと、トレイの均一表示から地図の実寸へ滑らかに変わる（大きい国は拡大、小さい国は縮小）。
 //     トレイへ戻すと均一表示に戻る。反対の端のポリゴンは実寸に近づくと現れる
 //   - 違う場所・他の国の位置・トレイ上・許容距離の外で離すとトレイに戻る（はまらない）
@@ -42,8 +45,10 @@ const missingAudioUrl = (u) => {
 };
 // 環境変数 WORLD_E2E_URL に http(s) の URL（例: http://127.0.0.1:8000/world-puzzle/）を渡すと、
 // file:// の代わりにそこを開く（GitHub Pages と同じ HTTP 配信での確認用）。外部アクセスの判定はその URL の配下かどうかで行う。
+// root はどちらの場合も末尾に / を付ける（pathToFileURL はディレクトリでも / を付けないので、付けないと下の音声の判定の
+// root + 'audio/' が「…/world-puzzleaudio/」になり、一覧にある MP3 の再生まで一覧外として NG になる。tools/e2e-voice.cjs と同じ作り方）
 const url = process.env.WORLD_E2E_URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
-const root = process.env.WORLD_E2E_URL ? new URL('.', process.env.WORLD_E2E_URL).href : pathToFileURL(path.join(__dirname, '..')).href;
+const root = process.env.WORLD_E2E_URL ? new URL('.', process.env.WORLD_E2E_URL).href : pathToFileURL(path.join(__dirname, '..')).href + '/';
 
 let failures = 0;
 function check(cond, msg) {
@@ -51,6 +56,7 @@ function check(cond, msg) {
   else { failures++; console.log('  NG   ' + msg); }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LEVEL = 40;             // 基本の遊びを確かめるレベル（上の説明）
 const GREEN = [82, 171, 23];  // はまった国・日本（COLORS.placed）
 const GRAY = [205, 205, 205]; // 土台（COLORS.land）
 const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol && Math.abs(a[2] - b[2]) <= tol;
@@ -58,6 +64,7 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 2, hasTouch: true });
+  await context.addInitScript((lv) => { localStorage.setItem('world-puzzle-level', String(lv)); }, LEVEL);
   // 音を出す API の使われ方を記録する（Web Audio・読み上げは回数、<audio> の再生は鳴らそうとしたファイルと時刻）。
   // ユーザーが最初に触った時刻も記録し、音がそれより後にしか鳴らないことを確かめる
   await context.addInitScript(() => {
@@ -191,9 +198,10 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
   console.log('\n[画面と素材]');
   const self = await api(() => { const r = WorldPuzzle.selfTest(); return { ok: r.ok, errors: r.errors, count: r.count, minTol: Math.min(...r.rows.map((x) => x.tolPxAtFit)) }; });
   check(self.ok && self.count === 40, `selfTest: 40か国のデータ・判定・全体表示での正解位置 OK（全体表示での最小許容 ${self.minTol}px）` + (self.ok ? '' : ' ' + self.errors.join('; ')));
-  check((await api(() => document.body.innerText.trim())) === 'あ', '画面の文字は「あ」ボタンだけ（タイトル・カウンター・タイマーなし）');
+  check((await api(() => document.body.innerText.replace(/\s+/g, ''))) === 'あLv' + LEVEL && (await status()).level === LEVEL,
+    `画面の文字は「あ」ボタンとレベルの数字（Lv${LEVEL}）だけ（タイトル・カウンター・タイマーなし）`);
   {
-    // 固定UI（BRIEF2 (a)）: 右上に「あ」と音声の2つだけ。音声はアイコンのみで既定 ON。同じ大きさで横に並び、重ならない
+    // 固定UI（BRIEF2 (a)・BRIEF3）: 右上に音声・「あ」・レベルの3つだけ。音声はアイコンのみで既定 ON。同じ高さで横に並び、重ならない
     const ui = await api(() => {
       const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
       const vb = document.getElementById('voice-toggle');
@@ -201,24 +209,27 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
         ids: Array.from(document.querySelectorAll('button')).map((b) => b.id).join(),
         others: document.querySelectorAll('img,audio,video,input,iframe,select,a').length,
         voiceText: vb.innerText.trim(), voiceIcon: !!vb.querySelector('svg'), voicePressed: vb.getAttribute('aria-pressed'),
-        v: box('voice-toggle'), k: box('kana-toggle')
+        v: box('voice-toggle'), k: box('kana-toggle'), l: box('level-toggle')
       };
     });
-    check(ui.ids === 'voice-toggle,kana-toggle' && ui.others === 0, `固定UIは音声と「あ」のボタン2つだけ（画像・音声要素・ほかのボタンなし）: ${ui.ids}`);
+    check(ui.ids === 'voice-toggle,kana-toggle,level-toggle' && ui.others === 0, `固定UIは音声・「あ」・レベルのボタン3つだけ（画像・音声要素・ほかのボタンなし）: ${ui.ids}`);
     check(ui.voiceText === '' && ui.voiceIcon && ui.voicePressed === 'true' && (await api(() => WorldVoice.isEnabled())), '音声ボタンはアイコンのみ（文字なし）で、既定は ON');
-    const gap = ui.v.x - (ui.k.x + ui.k.w);
+    const gap = ui.v.x - (ui.k.x + ui.k.w), gapL = ui.k.x - (ui.l.x + ui.l.w);
     check(ui.v.x + ui.v.w <= L.W && ui.v.x > L.W - 70 && ui.v.y < 30 && ui.v.w <= 44 && ui.v.h <= 44 &&
-      Math.abs(ui.k.y - ui.v.y) < 0.5 && ui.k.w === ui.v.w && ui.k.h === ui.v.h && gap >= 8,
-      `右上に小さく、右端に音声・その左に「あ」（${ui.v.w}×${ui.v.h}px、間 ${gap}px で重ならない）`);
+      Math.abs(ui.k.y - ui.v.y) < 0.5 && ui.k.w === ui.v.w && ui.k.h === ui.v.h && gap >= 8 &&
+      Math.abs(ui.l.y - ui.v.y) < 0.5 && ui.l.h === ui.v.h && ui.l.w <= 90 && gapL >= 8,
+      `右上に小さく、右端に音声・その左に「あ」・さらに左にレベル（${ui.v.w}×${ui.v.h}px、間 ${gap}px・${gapL}px で重ならない）`);
     const early = await api(() => ({ plays: window.__plays.length, log: WorldVoice.debug.log().filter((e) => e.kind !== 'on').length, unlocked: WorldVoice.debug.state().unlocked }));
     check(early.plays === 0 && early.log === 0 && !early.unlocked && audioReqs.length === 0, 'ページを開いただけでは音声を読み込まず、鳴らさない');
   }
   const st0 = await status();
-  check(JSON.stringify(st0.order) === JSON.stringify(Array.from({ length: 40 }, (_, i) => i + 1)), '出題順は order 1〜40 の固定順');
+  const B = st0.batchSize;
+  check(JSON.stringify(st0.order) === JSON.stringify(Array.from({ length: 40 }, (_, i) => i + 1)), `出題順は order 1〜40 の固定順（L${LEVEL}。BRIEF3 で L1–40 は BRIEF.md の固定順そのもの）`);
   const mags = await api(() => WorldPuzzle.debug.magnified());
   check(mags.length > 0 && mags.every((m) => Math.abs(m.sidePx - 24) < 0.01), '最低サイズ化: ' + mags.map((m) => `${m.iso}×${m.mag.toFixed(2)}`).join(' ') + '（短辺 24px）');
   let tray = await trayReady();
-  check(JSON.stringify(tray.map((p) => p.order)) === '[1,2,3,4]', 'トレイに4か国（ろしあ・かなだ・あめりか・ちゅうごく）が左から順に');
+  check(B === 8 && JSON.stringify(tray.map((p) => p.order)) === JSON.stringify(Array.from({ length: B }, (_, i) => i + 1)),
+    `トレイに${B}か国（ろしあ・かなだ・あめりか・ちゅうごく・…）が左から order 順に`);
   check(tray.every((p) => p.x > p.cell[0] && p.x < p.cell[2]) && tray.every((p, i) => i === 0 || p.cell[0] >= tray[i - 1].cell[2] - 0.01), 'トレイは横並び（1枠ずつ左から右へ）');
   check(tray.every((p) => Math.abs(Math.max(p.w / p.boxW, p.h / p.boxH) - 1) < 1e-6), 'トレイの各ピースは同じ基準の枠に収まる均一表示: ' + tray.map((p) => `${p.w.toFixed(0)}×${p.h.toFixed(0)}`).join(' '));
   {
@@ -369,22 +380,32 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
 
   console.log('\n[全40か国をはめる]');
   const rounds = [];
+  const nRounds = Math.ceil(40 / B);
   let placedOk = 0, methodsUsed = new Set(), pixelOk = 0;
   const kanaOk = [];
-  for (let round = 1; round <= 10; round++) {
+  for (let round = 1; round <= nRounds; round++) {
     tray = await trayReady();
-    const want = [1, 2, 3, 4].map((i) => (round - 1) * 4 + i);
+    const want = Array.from({ length: Math.min(B, 40 - (round - 1) * B) }, (_, i) => (round - 1) * B + i + 1);
     rounds.push(tray.map((p) => p.order));
     check(JSON.stringify(tray.map((p) => p.order)) === JSON.stringify(want), `${round}回目のトレイ: ${tray.map((p) => p.order).join(',')}`);
+    if (want.includes(39)) {
+      // 最低サイズ化したオランダ（まだ）を、はめてある隣のドイツの位置で離してもはまらない
+      const nl = tray.find((x) => x.order === 39);
+      const de = await target(26);
+      await dragPiece(nl, de.x, de.y);
+      await waitIdle();
+      check(!(await target(39)).placed && (await target(26)).placed, '最低サイズ化したオランダを、隣のドイツ（はめてある）の位置で離してもはまらない');
+      tray = await trayReady();
+    }
     // 並べる順: 奇数回は左から、偶数回は右から
     const seq = round % 2 ? tray.slice() : tray.slice().reverse();
     for (let k = 0; k < seq.length; k++) {
       const p = (await api(() => WorldPuzzle.debug.trayPieces())).find((x) => x.order === seq[k].order);
       const method = (round + k) % 2 ? 'touch' : 'mouse';
       const grabOff = k === 2 ? [Math.min(25, (p.cell[2] - p.cell[0]) * 0.05), 12] : [0, 0];
-      // 小さい国（最後の2回）と一部の回は、拡大してからはめる
+      // 小さい国（order 33〜40）の一部は、拡大してからはめる
       let zoomed = false;
-      if (round >= 9 && k % 2 === 1) {
+      if (p.order >= 33 && k % 2 === 1) {
         const t0 = await target(p.order);
         const zx = Math.min(Math.max(t0.x, 200), L.W - 200), zy = Math.min(Math.max(t0.y, 150), L.mapH - 250);
         await zoomWheel(zx, zy, 4);
@@ -412,6 +433,14 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
         check(pose.trayS > pose.mapS && pose.s === pose.mapS, `スイスは持って地図へ近づくと縮む（トレイ ${pose.trayS.toFixed(1)} → 地図 ${pose.mapS.toFixed(1)}、拡大率 ${info.mag.toFixed(2)}）`);
       }
       if (zoomed) await fit();
+      if (p.order === 35 && !(await status()).done) {
+        // はまったピースはパン・ズームに追随する（拡大した国も拡大した形のまま）
+        await api(() => WorldPuzzle.debug.zoomTo(127, 36, 5));
+        const kr = await pixelAt('KOR');
+        check(near(kr.rgb, GREEN), `拡大表示でも、はまった韓国（最低サイズ化×${(await target(35)).mag.toFixed(2)}）は地図と一緒に動いて緑: ${kr.rgb}`);
+        await page.screenshot({ path: path.join(outDir, '06-korea-zoom.png') });
+        await fit();
+      }
       void st;
     }
     if (round === 1) {
@@ -419,7 +448,7 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
       check(near(ru.rgb, GREEN), `ロシアがはまると反対の端（左上）のチュクチも緑になる（一体）: ${ru.rgb}`);
       await page.screenshot({ path: path.join(outDir, '04-round1.png') });
     }
-    if (round === 6) {
+    if (want.includes(24) && !(await target(30)).placed && !(await target(40)).placed) {
       // フランスをはめた後、拡大したスイス（まだはまっていない）の範囲に入るフランス東部（ブザンソン付近）も緑のまま
       await mapCurrent();
       const bz = await api(() => { const p = WorldPuzzle.debug.screenOf(6.0, 47.25); return { ...p, rgb: WorldPuzzle.debug.mapPixel(p.x, p.y) }; });
@@ -428,31 +457,15 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
       check(near(it.rgb, GRAY), `出題前のイタリアの型（トリノ付近）もグレーのまま欠けない: ${it.rgb}`);
       await api(() => WorldPuzzle.debug.zoomTo(5, 45, 4));
       await mapCurrent();
-      await page.screenshot({ path: path.join(outDir, '05-europe-round6.png') });
+      await page.screenshot({ path: path.join(outDir, '05-europe-france.png') });
       await fit();
     }
-    if (round === 9) {
-      // はまったピースはパン・ズームに追随する（拡大した国も拡大した形のまま）
-      await api(() => WorldPuzzle.debug.zoomTo(127, 36, 5));
-      const kr = await pixelAt('KOR');
-      check(near(kr.rgb, GREEN), `拡大表示でも、はまった韓国（最低サイズ化×${(await target(35)).mag.toFixed(2)}）は地図と一緒に動いて緑: ${kr.rgb}`);
-      await page.screenshot({ path: path.join(outDir, '06-korea-zoom.png') });
-      await fit();
-      // オランダ（次の回）をドイツの位置で離してもはまらないことを、次の回で確認する
-    }
-    if (round === 10) await page.screenshot({ path: path.join(outDir, '07-last.png') });
-    if (round === 9) {
-      tray = await trayReady();
-      const nl = tray.find((x) => x.order === 39);
-      const de = await target(26);
-      await dragPiece(nl, de.x, de.y);
-      await waitIdle();
-      check(!(await target(39)).placed, '最低サイズ化したオランダを、隣のドイツの位置で離してもはまらない');
-    }
+    if (round === nRounds) await page.screenshot({ path: path.join(outDir, '07-last.png') });
   }
   check(placedOk === 40, `全40か国を実際のドラッグではめた（地図上で緑 ${pixelOk}/40、操作: ${[...methodsUsed].join('・')}）`);
   check(kanaOk.length === 40 && kanaOk.every(Boolean), 'はめた後もその国のひらがな名が帯に残る（40か国）');
-  check(rounds.length === 10 && rounds.every((r, i) => JSON.stringify(r) === JSON.stringify([1, 2, 3, 4].map((k) => i * 4 + k))), 'トレイは 4か国ずつ10回、全部はまったら次の4か国（order 順）');
+  check(rounds.length === nRounds && rounds.every((r, i) => JSON.stringify(r) === JSON.stringify(Array.from({ length: Math.min(B, 40 - i * B) }, (_, k) => i * B + k + 1))),
+    `トレイは ${B}か国ずつ${nRounds}回、全部はまったら次の${B}か国（order 順）`);
 
   console.log('\n[完成]');
   {
@@ -461,8 +474,10 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
     await sleep(600);
     check(await api(() => WorldPuzzle.debug.hasConfetti()), '紙吹雪が出る');
     const lastKana = (await kanaState()).lastText;
-    const shown = (await api(() => document.body.innerText.replace(/\s/g, ''))).replace('あ', '');
-    check(shown === lastKana, `完成の演出に文字はない（帯は最後にはめた国名「${lastKana}」のまま、ほかの文字なし）`);
+    const shown = (await api(() => document.body.innerText.replace(/\s/g, ''))).replace('あ', '').replace('Lv' + (LEVEL + 1), '');
+    check(shown === lastKana, `完成の演出に文字はない（帯は最後にはめた国名「${lastKana}」のまま、ほかは「あ」と次のレベルの数字 Lv${LEVEL + 1} だけ）`);
+    check((await status()).level === LEVEL && (await api(() => [WorldPuzzle.level().saved, localStorage.getItem('world-puzzle-level')])).join() === `${LEVEL + 1},${LEVEL + 1}`,
+      `40か国はめたら（1回クリア）レベルが1つ上がって保存される（L${LEVEL} → L${LEVEL + 1}）`);
     await page.screenshot({ path: path.join(outDir, '08-complete.png') });
     await page.waitForFunction(() => !WorldPuzzle.debug.hasConfetti(), null, { timeout: 15000 });
     check((await api(() => WorldPuzzle.debug.confettiCount())) === 1, '紙吹雪は一度だけ');
