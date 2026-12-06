@@ -17,6 +17,8 @@
 | 2026-12-06 | BRIEF3（難易度 レベル1〜99）: `js/difficulty.js`・`js/level.js` を新規、`game.js`・`geo.js`・`kana.js`・`index.html` に組み込み | 実装済み（下の「BRIEF3」節） |
 | 2026-12-06 | BRIEF3 の検証: `verify.mjs`・`e2e.cjs`・`e2e-voice.cjs` を更新、`tools/e2e-level.cjs` を新規作成 | むぎ側で実行: verify OK・e2e-voice OK・e2e NG 1・e2e-level NG 1（下の「BRIEF3 の検証結果」） |
 | 2026-12-06 | 残った NG 2件の調査と修正（`e2e.cjs` の音声チェックの URL、`e2e-level.cjs` の L40 の光の判定、`game.js` に光の描画記録） | 修正済み・再実行は**未実行**（node の実行が承認待ちで止まったため） |
+| 2026-12-06 | BRIEF4（音フック）: タップとドラッグの区別（`game.js`）・音フックの再生（`voice.js`）・CC-BY 素材のクレジット（`level.js`・`index.html`・`data/hook_credits.js`・`tools/build-hook-credits.mjs`） | 実装済み（下の「BRIEF4」節。中断した前のセッションの続きを、このセッションで点検して完成） |
+| 2026-12-06 | BRIEF4 の検証: `verify.mjs` に「10. 音フック」、`e2e.cjs`・`e2e-voice.cjs` を更新、`tools/e2e-hook.cjs` を新規作成 | スクリプトは作成済み・**未実行**（むぎ側で実行予定。このセッションでも node の実行が承認待ちで止まったため） |
 
 公開: https://zan72122.github.io/261206/world-puzzle/ （ルートは https://zan72122.github.io/261206/ ）。
 main 82c8d27 の「pages build and deployment」は build・deploy とも成功し、github-pages 環境へのデプロイ状態は success
@@ -32,7 +34,7 @@ BRIEF には「ルート index.html を変更しない」とあるが、依頼�
 - `index.html` … 画面（Canvas 3層・ひらがな帯・「あ」ボタン・音声ボタン（BRIEF2）・レベルのボタン（BRIEF3））
 - `js/geo.js` … 形状データ処理と吸着判定（ブラウザ／Node 共通、`window.WorldGeo`）。BRIEF3 で海岸線と国境の切り分け（`splitBorders`）を追加
 - `js/difficulty.js` … 難易度（BRIEF3）の計算: レベルごとの易化の強さ・出題順・地域区分の対応表・自動ズームの範囲・境界線の周辺の国（ブラウザ／Node 共通、`window.WorldLevel`）
-- `js/level.js` … レベルの数字ボタンと、1〜99 を選ぶ表・途中で変えたときの確認（BRIEF3）
+- `js/level.js` … レベルの数字ボタンと、1〜99 を選ぶ表・途中で変えたときの確認（BRIEF3）。表の下に音フックの CC-BY 素材のクレジット（BRIEF4）
 - `tools/e2e-level.cjs` … 難易度（BRIEF3）の E2E 検証（Playwright）
 - `js/game.js` … ゲーム本体（`window.WorldPuzzle` に検証用 API）
 - `js/kana.js` … 国名のひらがな帯と ON/OFF（`window.WorldKana`）
@@ -49,6 +51,11 @@ BRIEF には「ルート index.html を変更しない」とあるが、依頼�
 - `voice/VOICE_ASSIGNMENT.md`・`voice/production_manifest.json` … 声色割り当てと原稿・ファイル名の正本
 - `tools/build-voice-list.mjs` … 上の `data/voice_files.js` を作る（verify.mjs からも読み込んで一致を確かめる）
 - `tools/e2e-voice.cjs` … 音声の場面ごとの検証（Playwright）
+- `hooks/` … 音フック（BRIEF4）の MP3 40本 `{order2桁}_{ISO}.mp3`（48kHz モノラル 64kbps、むぎが先入れ。実装では変更していない）
+- `hooks_manifest.md` … 音フックの素材台帳（音の内容・作者・ライセンス・元URL・クレジット表記・長さ）。クレジットの正本
+- `data/hook_credits.js` … アプリ内に出す CC-BY 素材のクレジット（台帳から `node tools/build-hook-credits.mjs` で作る。直接編集しない）
+- `tools/build-hook-credits.mjs` … 上の `data/hook_credits.js` を作る（verify.mjs・e2e-hook.cjs も台帳の読み取りに使う）
+- `tools/e2e-hook.cjs` … 音フック（タップ／ドラッグの区別・OFF・全40か国・介助を始めない・クレジット・読み込み失敗）の検証（Playwright）
 
 ## 実装メモ（BRIEF の各仕様をどう実装したか）
 
@@ -123,6 +130,7 @@ WORLD_E2E_URL=http://127.0.0.1:8000/world-puzzle/ node world-puzzle/tools/e2e.cj
   （manifest の WAV 名の拡張子を .mp3 に替えるだけ。`{order2桁}_{声色}_{hold|placed}.mp3` ×80・`enc01〜05_{声色}.mp3`・`complete_{声色}.mp3` ×2 の87本）。
   order は GeoJSON の order（1〜40）で、ゲームは国の order からファイル名を引く。
 - 1. 持ったとき: ドラッグ開始（ピースをつかんだ瞬間、`grab`）にその国の hold。
+  ※BRIEF4 で「指が動いてドラッグになった瞬間（`startDrag`）」に変更（動かさずに離すタップでは hold ではなく音フック。下の「BRIEF4」節）。
 - 2. はまったとき: 吸着のアニメーションが終わってはまった時（`finishPlace`）にその国の placed。
   ただし最後の1か国だけは placed を鳴らさず、完成の音にする（0.3秒後の完成の音で必ず打ち切られるため。都道府県版と同じ扱い）。
 - 3. 間違えたとき: 地図の上の違う場所で離してトレイへ戻るとき（`release` で地図上かつ吸着しない）に励まし5本からランダム。
@@ -204,7 +212,7 @@ node world-puzzle/tools/e2e-voice.cjs /tmp/world-voice
   | L96–99 | 境界線 | 対象外の国の国境は出さない。対象40か国の輪郭だけ不透明度 0.32 → 0.26 → 0.20 → 0.14 |
 
 - 自動ズーム（`game.js` の `beginSelection`・`zoomBack`、範囲は `difficulty.js` の `zoomBoxes`・`zoomView`）:
-  ピースを持った瞬間に、その国の地域が映る表示へ 0.38秒で寄る。はめたとき（はまり終わってから）・トレイに戻したとき・違う所で離したときは、
+  ピースを持った瞬間に、その国の地域が映る表示へ 0.38秒で寄る（BRIEF4 以降は、持って指が動きドラッグになった瞬間。ヒントの光・持っている間の国境も同じ）。はめたとき（はまり終わってから）・トレイに戻したとき・違う所で離したときは、
   持つ前の表示（自分でパン・拡大していればその表示）へ 0.45秒で戻る。
   寄った状態・戻る途中に地図を自分でパン・ピンチ・ホイールしたら、その回の自動ズームと復元をやめる（むぎ決定。持っている間は従来どおり地図は動かない）。
   持っている間に地図の倍率が変わっても、地図に近づいたピースは地図の実寸（最低サイズ化した国は拡大後）に合わせる。最低サイズ化の拡大率・吸着の判定は変えていない。
@@ -322,3 +330,143 @@ NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace
   - 再実行したときの見方: L40 が NG で「うち規定の強さ 0」と出たら、フレームの間隔が 0.27秒を超えるほど描画が遅い環境ということ（実装ではなく環境）。
     画素が外れたら、規定の強さで塗ったのに #fx に乗っていないことになるので実装を疑う。
 - 次にやること: むぎ側で `verify.mjs`・`e2e.cjs`・`e2e-voice.cjs`・`e2e-level.cjs` を再実行して、結果をここに追記する（`game.js` を変えたので4本とも）。
+  （BRIEF4 で `game.js` をさらに変えたので、下の「BRIEF4 の検証結果」の5本とまとめて実行する）
+
+## BRIEF4（音フック）
+
+仕様は [BRIEF4.md](BRIEF4.md)。素材（`hooks/` の40本と台帳 `hooks_manifest.md`）はむぎが先入れしたものをそのまま使い、変更していない。
+追加したのは「トレイのピースのタップで、その国の音フックを鳴らす」ことと、CC-BY 素材のクレジット表示だけ。
+基本の遊び（BRIEF）・音声の仕組みと ON/OFF ボタン（BRIEF2）・レベル（BRIEF3）・ひらがな表示は変えていない。
+`world-puzzle/` の外（ルート index.html・`pref-puzzle/`・`okinawa-puzzle/`）も変更していない。
+
+この節の実装は、途中で中断した前のセッションが作業ツリーに残した変更（`index.html`・`js/game.js`・`js/level.js`・`js/voice.js`・
+`data/hook_credits.js`・`tools/build-hook-credits.mjs`・`verify.mjs`・`e2e.cjs`・`e2e-voice.cjs`）を、このセッションで BRIEF4 と
+突き合わせて点検し、足りなかった `tools/e2e-hook.cjs`（`e2e.cjs` が参照していたのに無かった）とこの記録を足して完成させたもの。
+点検で直す必要のある不具合は見つからなかった（コードの読み合わせによる。実行しての確認は下の「検証結果」のとおり未実行）。
+
+### 実装（BRIEF4 の各仕様）
+
+- 1. タップとドラッグ（`game.js` の `grab`・`startDrag`・`release`・`settleTap`。都道府県版 pref-puzzle と同じ方式）:
+  - トレイのピースに触れると、今まで通りすぐ指に付いて浮き、国名のひらがなが出る（見た目は変わらない）。この時点ではまだ何も鳴らさない。
+  - 触った所から指が `TAP_SLOP`（マウス 5px・指 10px）以上動いたらドラッグの始まり（`startDrag`）。ここで国名ボイス（BRIEF2 の hold）を鳴らし、
+    難易度の介助（自動ズーム・ヒントの光・持っている間の国境）を始める。以後は今まで通り（はまる／トレイに戻る／違う所で励まし）。
+  - 動かさずに離したらタップ。ピースはトレイに戻り（はめる判定・励まし・介助はしない）、その国の音フックを鳴らす。押している時間は問わない（長押しでも動かさなければタップ）。
+  - タップしたピースが戻り終わる前に次のピースに触れても、すぐ次を持てる（戻り途中のピースはその場でトレイに戻す。続けてタップして聞けるように）。
+  - 操作の中断（pointercancel・画面が隠れた・レベルの表を開いた）では、動かす前でも音フックは鳴らさない。
+- 2. はめた時は今まで通り placed だけ（`finishPlace` は変えていない）。音フックはタップの経路（`release`）の1か所だけから鳴らす。
+- 3./4. 素材: `hooks/{order2桁}_{ISO}.mp3` の40本（実録。CC0 14本 / CC-BY 26本、未入手なし）。`voice.js` の `WorldVoice.hook(order, iso)` が
+  GeoJSON の order と iso_a3 からファイル名を作って `hooks/` の相対パスで鳴らす（一覧ファイルは持たない。素材を差し替えるときは同じ名前で置き換えるだけ）。
+- 4. CC-BY 26本のクレジット（`level.js` の `creditsBlock`、見た目は `index.html` の `.level-credits`）: 右上の「Lv」ボタンで開くレベルの表の下に、
+  見出し「音の素材（CC BY） Freesound の録音を一部切り取り、音量をそろえて使用」と、1件1行（長いものは折り返す）で「国名 ＋ 台帳のクレジット表記そのまま
+  （作者名 / タイトル / URL）」を order 順に載せる。文字は 10px の薄いグレー。リンクにはしない（子どもが押してゲームの外へ出ないように）。
+  文面は `data/hook_credits.js`（台帳の CC-BY 行から `tools/build-hook-credits.mjs` で作る形式）から読む。
+- 5. 音声 ON/OFF: BRIEF2 の同じボタン・同じ仕組み（共有の `<audio>` 1個）なので、OFF にすると鳴っている音フックもすぐ止まり、OFF の間はタップしても鳴らない。
+  固定UIは音声・「あ」・Lv の3個のまま（クレジットは表を開いている間だけ出る表記で、固定UIは増やしていない）。
+- 6. 長さ・切り取り・音量: 素材のまま（コードでは手を加えない）。
+- BRIEF2 の競合ルール: 音フックも共有の `<audio>` で鳴らすので、新しい音が始まると前の音は止まる（音フックの途中でドラッグを始めれば hold に替わる、など）。
+  読み込み失敗・再生拒否は握りつぶして無音で続ける。iPad Safari の解錠も BRIEF2 の仕組みのまま（音フックは指を離した瞬間に鳴らすので、
+  ページを開いて最初の操作がタップでもその場で鳴る）。
+- BRIEF3: 音フックはレベルと連動しない（全レベル同じ）。タップでは介助を始めないので、タップで地図が寄ったり光ったり国境が出たりしない。
+  自動ズームから戻っている途中にタップしても、戻る動きは止めない（止めるのはドラッグを始めたとき）。
+- ひらがな表示: 変えていない（触れたときに出すのは BRIEF のまま。タップでも国名が出る）。
+- 上の変更に伴い、BRIEF2 の「持ったとき（hold）」と BRIEF3 の介助の始まりは「触れた瞬間」から「指が動いてドラッグになった瞬間」に移った
+  （BRIEF2.md の文言「ピースを持ったとき（ドラッグ開始時）」どおり。都道府県版の BRIEF4 と同じ扱い）。iPad で最初の操作がドラッグのとき、
+  その1か国目の hold が鳴らないことがあるのは BRIEF2 のときと同じ（指を動かした瞬間も再生許可にならないため。指を離した時点で解錠される）。
+
+### むぎ側で決めた細部（BRIEF4 の委任範囲）
+
+- クレジットの出し方: レベルの表の下に置いた（都道府県版と同じ場所）。理由: 固定UIを増やさず、大人が開く場所で、遊びの画面には何も足さないため。
+  世界版は CC-BY が26件と多く（都道府県版は4件）、iPad の画面では表に入りきらないので、表の中を縦にスクロールして見る形にした。
+  表の幅は広げず、開いた直後は今まで通り 1〜99 の表がそのまま見え、クレジットはその下に続く。
+- タップの判定: 都道府県版と同じ値（マウス 5px・指 10px）。指の小さなぶれ（8px）はタップ、明らかに動かしたらドラッグ。
+- 介助（自動ズーム・光・国境）はドラッグを始めてから。理由: 音を聞くためのタップで地図が動いたり光ったりすると、子どもの操作と関係なく画面が変わるため。
+
+### 検証方法（BRIEF4 後）
+
+```bash
+node world-puzzle/tools/verify.mjs
+NODE_PATH=/home/hatch/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=/home/hatch/workspace/wp-tools/browsers node world-puzzle/tools/e2e.cjs /tmp/world-e2e
+NODE_PATH=/home/hatch/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=/home/hatch/workspace/wp-tools/browsers node world-puzzle/tools/e2e-voice.cjs /tmp/world-voice
+NODE_PATH=/home/hatch/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=/home/hatch/workspace/wp-tools/browsers node world-puzzle/tools/e2e-level.cjs /tmp/world-level
+NODE_PATH=/home/hatch/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=/home/hatch/workspace/wp-tools/browsers node world-puzzle/tools/e2e-hook.cjs /tmp/world-hook
+```
+
+台帳（`hooks_manifest.md`）を書き換えたら `node world-puzzle/tools/build-hook-credits.mjs` で `data/hook_credits.js` を作り直す（食い違いは verify.mjs が NG にする）。
+
+- `verify.mjs` に追加（「10. 音フック」）: `hooks/` に GeoJSON の order 1〜40・iso_a3 で決まる名前の MP3 がちょうど40本（不足・余分・命名違いなし）／
+  どれも MPEG1 Layer III・48kHz・モノラル・64kbps で中身が互いに違い、長さが台帳とほぼ同じ（±0.15秒）／台帳の表が order 1〜40 を1行ずつ持ち、
+  国名が GeoJSON（ひらがな（表記））と一致、ライセンスは CC0 か CC-BY、元URL は作者本人の Freesound の素材ページで重複なし、
+  クレジット表記は CC-BY なら「作者名 / タイトル / URL」・CC0 なら不要の注記、内訳が「ライセンス内訳」の行と一致／
+  `data/hook_credits.js` が台帳から作ったものと一致し CC-BY の全件を載せる／コード: 音フックは voice.js が `hooks/` から鳴らし、
+  game.js はタップの経路（`release`）の1か所だけで鳴らす（`finishPlace` では鳴らさない、hold は `startDrag` だけ）、level.js がクレジットを出す（リンクにしない）。
+  読み込み順に `data/hook_credits.js` を追加（data → voice_files → hook_credits → geo → difficulty → kana → voice → game → level）。
+- `e2e.cjs` の変更: 「鳴らすのは audio/ の一覧にある MP3（と解錠用の無音）だけ」に `hooks/` の音フックを加えた
+  （「ひらがな ON/OFF」の確認でカナダを動かさずに離すのはタップなので、カナダの音フックが1回鳴る）。ほかは変えていない。
+- `e2e-voice.cjs` の変更: 説明とメッセージだけ（hold は「持って動かし始めた瞬間」）。持つ操作は元から 20px 動かしているので、判定は変えていない。
+- `e2e-level.cjs`: 変更なし。持つ操作はどれも最初の1歩で 5px 以上動かす（マウス）のでドラッグになり、介助の始まりが「動かし始めた瞬間」に移っても判定は同じ。
+- `e2e-hook.cjs`（新規。都道府県版 `pref-puzzle/tools/e2e-hook.cjs` と同じ組み立て）:
+  [A] iPad Safari の再生制限を再現（file://・指）: 指を置いただけでは鳴らない／最初の操作のタップでも離した瞬間に鳴る／8px のぶれはタップ／続けてタップ／
+  動かすと hold に替わり L1 の自動ズームは今まで通り／はめても placed だけ／動かして元の場所で離すのはドラッグ／違う所で励まし／OFF で止まり OFF の間は鳴らない／
+  L40 で全40か国をタップ（どれもその国の音フック、40種類）して指ではめ、完成しても音フックは鳴らない。
+  [B] HTTP 配信（公開ページ相当）・マウス・L70: 40本がブラウザで読めて長さが台帳と 0.25秒以内／クリック・3px のぶれ・1.2秒の長押しはタップ／動かすとドラッグ。
+  [C] タップでは介助を始めない（L1 ズーム、L26 光、L80 周辺の国境、L90 全体の国境。押している間も）、戻る途中のズームはタップで止まらない。
+  [D] iPad 横 1366×1024 と iPad mini 横 1133×744: 固定UIは3個のまま／表の下に CC-BY 26件を台帳の表記のまま／10px 前後・リンクなし・表の幅を広げない・
+  表ごと画面に収まる・開いた直後は 1〜99 の表が見える／26件すべてが表の中（横にはみ出さず、表のスクロールで届く範囲）にあり、どれも小さい文字のまま／
+  入りきらない分は表の中を指でなぞるとスクロールし（地図は動かず表も閉じない）、動かなくなるまでなぞると最後のクレジットまで届いて全部見える。
+  「スクロールなしで表に収まる」は求めない（2026-12-06 むぎ指示で書き換え。下の「検証結果」の追記）。
+  [E] `hooks/` への通信を遮断: タップしても無音で続き、最後まで完成できる。
+  hold・placed・complete（まだ audio/ に無い82本）は「鳴らそうとした」ことで確かめ、音フックは実際に鳴っている（`<audio>` が止まっていない）ことまで確かめる。
+
+### BRIEF4 の検証結果（2026-12-06）
+
+- **未実行（むぎ側で実行予定）**: このセッション（非対話）でも `node world-puzzle/tools/verify.mjs` が「承認が必要」で止まり、
+  verify・e2e・e2e-voice・e2e-level・e2e-hook のどれも実行できていない。`git diff` も止まったため、差分は `git show HEAD:…` と `diff` で確かめた。
+  `data/hook_credits.js` は前のセッションが作ったもので、このセッションでは `build-hook-credits.mjs` での作り直しも実行していない（下のとおり台帳と照合済み）。
+  → むぎ側で上の5本を実行して、結果をここに追記すること。
+- 実行できなかった代わりに、静的に次を確認した:
+  - `hooks/` の40本の名前が GeoJSON の order・iso_a3 と一致（40/40）。台帳の国名「ひらがな（表記）」も GeoJSON と一致（40/40）。
+    ライセンスの数は CC0 14・CC-BY 26 で、台帳の「ライセンス内訳」の行と一致
+  - MP3 の形式: 01_RUS・05_BRA の先頭（ID3v2 タグ 45バイトの後のフレームヘッダー `ff fb 54 c0`）が MPEG1 Layer III・64kbps・48kHz・モノラル。
+    39_NLD も同じ ID3v2 タグ。40本のファイルの大きさから出した長さ（(大きさ − 45) × 8 ÷ 64000）は台帳の長さとの差がすべて 0.07秒以内（verify の基準は ±0.15秒）。
+    40本の中身（md5）に重複なし
+  - `data/hook_credits.js` の26件の order・国名・クレジット表記が、台帳の CC-BY の行と一致（目視の照合）
+  - 既存の e2e への影響（コードの読み合わせ）: e2e.cjs・e2e-voice.cjs・e2e-level.cjs で「持つ」操作はどれもタップの閾値より先に動かすのでドラッグになり、
+    hold・介助の確認は今まで通り通る。動かさずに離すのは e2e.cjs の「ひらがな ON/OFF」のカナダだけで、その分は前のセッションが判定に織り込み済み
+  - 変更・新規の全ファイルで括弧 `{}()[]` の数が釣り合っている（verify.mjs は正規表現 `voice\('…'` と文字列 `'('` の分だけずれ、HEAD 版のずれ 4 に今回の追加分 6 を足した 10）
+  - js/ に外部 URL なし。`.play(`・`new Audio` は voice.js だけ。`data/hook_credits.js` の URL は表示する文字列で、読み込みには使っていない
+- 実行したときの見方:
+  - `e2e.cjs` の「1フレームの性能」はヘッドレスのソフトウェア描画での計測なので、NG になっても従来どおり環境由来の既知の NG。
+    それ以外の NG（特に音声・音フックの確認）は新規の NG として扱う。
+  - `e2e-hook.cjs` は新規で一度も実行していない。[D] の「指でなぞるとスクロールする」はヘッドレス Chromium の指の再現に頼るので、
+    この1項目だけ NG のときは実機の iPad で、レベルの表を開いて下のクレジットまで指でスクロールできるかを確かめる。
+    [B] の長さは台帳との差 0.25秒以内を見る（verify の ±0.15秒より広い。ブラウザが出す長さはエンコーダーの前後の無音を含むことがあるため）。
+  - `e2e-level.cjs` の L40 の光（前回 NG・修正済み・未再実行）は、上の BRIEF3 の追記の見方のまま。
+- 次にやること: むぎ側で 5本を実行して結果をここに追記する。実機の iPad では、タップで音フック・ドラッグで国名ボイスに分かれること、
+  エジプト（ダラブッカ）とパキスタン（ドール）の聞き分け（台帳の「注意ペア」）、レベルの表のクレジットのスクロールを確かめる。
+
+#### 追記（2026-12-06）: e2e-hook.cjs [D] のクレジットの確かめ方を設計に合わせて書き換え
+
+- きっかけ: むぎ側の e2e-hook.cjs の実行で NG 2件。どちらも「クレジットは全件、表の中にスクロールなしで収まる」（iPad 横・iPad mini 横）。
+  これはテスト側の期待で、実装は「CC-BY 26件は iPad では表に入りきらないので、表の中をスクロールして見る」設計（上の「むぎ側で決めた細部」）なので、
+  テストと設計が食い違っていた。むぎの指示で、設計（パネル内スクロール）は変えず、テスト側を書き換えた。実装（`level.js`・`index.html`）は変えていない。
+- 書き換えた内容（`tools/e2e-hook.cjs` の [D] だけ。[A][B][C][E] は変えていない）:
+  - 消した: 表に入りきるかどうかで分けていた分岐と、「スクロールなしで収まる」の確認。
+  - 足した: 「26件すべてが表の中にある」— どの件も表（`.level-panel`）の中の要素で、幅・高さがあり、文字が 11px 以下、横は表の見える幅からはみ出さず、
+    縦は表の中身の 0〜scrollHeight（スクロールで動かせる範囲）に入り、1件の高さが表の見える高さ以下。外れた件があれば order と位置を出す。
+  - 変えた: 「最後の件まで届く」— 前は scrollTop をプログラムで最下端にして見ていたのを、指でなぞるのを動かなくなるまで（最大8回）くり返し、
+    最後のクレジット（オランダ）が表の見える範囲に全部入ることで確かめる。入りきらない分があるときは、1回目のなぞりでスクロールすること・地図が動かないこと・
+    表が閉じないこと・レベルが変わらないことも確かめる（入りきらない分がない画面なら、スクロールの確認は info を出して省き、最後の件が見えることだけ見る）。
+  - そのまま: 26件の文面が台帳の「クレジット表記」と国名どおり・見出し（CC BY・Freesound）・文字 11px 以下・リンクなし・表の幅を広げない・
+    表ごと画面に収まる・開いた直後は 1〜99 の表が見える・表の外を押すと閉じる。「小さく全件表示」の仕様は弱めていない。
+- **e2e-hook.cjs の再実行: 未実行**。このセッション（非対話）でも
+  `NODE_PATH=… PLAYWRIGHT_BROWSERS_PATH=… node world-puzzle/tools/e2e-hook.cjs` と `node --check world-puzzle/tools/e2e-hook.cjs` が
+  「承認が必要」で止まり、実行できなかった。全OKになることはまだ確かめていない。静的には、括弧 `{}()[]`（各 1020・126・241 組）とバッククォート（106 個）が釣り合っていることだけ確認した。
+  → むぎ側で `e2e-hook.cjs` を実行して、結果をここに追記すること。
+- 実行したときの見方:
+  - 新しい「26件すべてが表の中にある」が NG なら、テストではなく実装の問題（クレジットが表の外に切れて、スクロールしても見られない件がある）。NG の行に出る order と位置で確かめる。
+  - むぎ側の前回の結果は「スクロールなしで収まる」の分岐に入っていた＝表（`.level-panel`）の scrollHeight − clientHeight が 1px 以下だった、ということになる。
+    CSS（`max-height: calc(100vh - 24px)`・`overflow-y: auto`）と26件の長さからは iPad の両サイズとも入りきらずスクロールになる見込みなので、
+    このときの表の大きさは読み合わせでは説明できていない。今回の書き換えでは分岐をなくしたので、もし表がスクロールしないまま最後の件が表の外に出ているなら、
+    「すべてが表の中」と「最後の件まで届く」の2件が NG になって表に出る。
+  - 「指でなぞるとスクロールする」「最後の件まで届く」はヘッドレス Chromium の指の再現（CDP のタッチ）に頼る。この2件だけ NG で「すべてが表の中」が OK なら、
+    並びとしては届く範囲にあるので、実機の iPad でレベルの表を開き、下のクレジットまで指でスクロールできるかを確かめる。
