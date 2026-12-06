@@ -323,6 +323,35 @@
     height: 12px;
     border-radius: 3px;
   }
+  /* 音フック（BRIEF4）の CC-BY 素材のクレジット: レベルを選ぶ表の下に小さく（開いている間だけ。固定UIは増やさない）。
+     表の幅は広げない（入りきらない分は表ごと縦にスクロール）。リンクにはしない（子どもが押してゲームの外へ出ないように） */
+  .level-credits {
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #eeeeee;
+    font-size: 10px;
+    line-height: 1.4;
+    color: #a0a0a0;
+    text-align: left;
+  }
+  .credits-head {
+    margin-bottom: 2px;
+  }
+  .credits-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .credits-item {
+    overflow-wrap: anywhere;
+  }
+  .credits-country {
+    margin-right: 4px;
+    color: #8a8a8a;
+  }
   .level-confirm {
     width: min(460px, calc(100vw - 24px));
   }
@@ -389,6 +418,7 @@
 <div id="safe-probe"></div>
 <script src="data/world_countries_simplified.js"></script>
 <script src="data/voice_files.js"></script>
+<script src="data/hook_credits.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/difficulty.js"></script>
 <script src="js/kana.js"></script>
