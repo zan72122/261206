@@ -108,5 +108,6 @@ window.PREF_VOICE_FILES = {
  "complete": [
   "complete_v1_genki_girl.mp3",
   "complete_v3_mascot.mp3"
- ]
+ ],
+ "snap": "snap.mp3"
 };

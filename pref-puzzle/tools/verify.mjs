@@ -7,8 +7,8 @@
 //   - data/prefectures_simplified.js が geojson と同一内容（包んでいるだけ）
 //   - js/geo.js の判定で、全47県が全体表示〜最大拡大の各倍率で
 //       正解位置ではまる／許容内のずれではまる／県1つ分ずれるとはまらない／他県の位置ではまらない
-//   - 音声: data/voice_files.js が audio/ の中身と一致し、全47県の hold/placed・励まし5本・完成2本が
-//       揃っていて、どれも空でない MP3 である
+//   - 音声: data/voice_files.js が audio/ の中身と一致し、全47県の hold/placed・励まし5本・完成2本・
+//       はまったときのカチッ（snap.mp3、BRIEF7）が揃っていて、どれも空でない MP3 である
 //   - 難易度（js/difficulty.js）: 大きさの順位・地方の分け方が付録どおりで、L1〜99 のどの軸も
 //       レベルが上がって易しくならない（単調）、ズームと光が同時に効かない、出題順の偏りがレベルどおり
 //   - 音フック（BRIEF4）: hooks/ に hook_01〜47.mp3 がちょうど揃い、どれも空でない MP3。hooks_manifest.md が
@@ -93,7 +93,8 @@ if (voice) {
   if (Object.keys(voice.hold).length !== 47 || Object.keys(voice.placed).length !== 47) errors.push('音声: hold/placed が47県ちょうどでない');
   if (voice.enc.length !== 5) errors.push(`音声: 励ましが ${voice.enc.length} 本（5本のはず）`);
   if (voice.complete.length !== 2) errors.push(`音声: 完成が ${voice.complete.length} 本（2本のはず）`);
-  const listed = [...Object.values(voice.hold), ...Object.values(voice.placed), ...voice.enc, ...voice.complete];
+  if (voice.snap !== 'snap.mp3') errors.push(`音声: はまったときのカチッ（snap.mp3）が一覧にない（${voice.snap}）`);
+  const listed = [...Object.values(voice.hold), ...Object.values(voice.placed), ...voice.enc, ...voice.complete, ...(voice.snap ? [voice.snap] : [])];
   if (new Set(listed).size !== listed.length) errors.push('音声: 同じファイルが2か所で使われている');
   const missing = listed.filter((f) => !audioFiles.includes(f));
   const unused = audioFiles.filter((f) => !listed.includes(f));
@@ -364,7 +365,7 @@ console.table(hintRows);
 console.log(`hint icons: plans=${hintPlans} icons=${hintIcons} (47県 × 8表示 × 1〜3巡目)`);
 console.log(`kana: ${kanaRows.map((x) => x.id + x.kana).join(' ')}`);
 console.log(`hooks: files=${hookFiles.length} (${(hookBytes / 1024 / 1024).toFixed(1)}MB) manifest=${hookRows.length} CC0=${hookRows.filter((x) => x.license === 'CC0').length} CC-BY=${hookRows.filter((x) => x.license === 'CC-BY').map((x) => x.pref).join('・')}`);
-if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
+if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} snap=${voice.snap} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
 
 if (errors.length) {
   console.error('NG');

@@ -7,7 +7,7 @@
 //      - 指を置いた瞬間は再生許可にならず、離す・クリック・キーで許可になる
 //      - <audio> 要素ごとに、許可された操作の中で一度再生するまでプログラムから鳴らせない
 //      の2つをテスト側で上乗せし、指（タッチ）で全47県を実際にドラッグして、場面ごとの音・停止・ON/OFF・完成を見る
-//   B. ふつうの Chromium で HTTP 配信（公開ページ相当）: 全101本が読み込めるか、マウス操作、OFF のまま完成
+//   B. ふつうの Chromium で HTTP 配信（公開ページ相当）: 全102本（声とカチッ）が読み込めるか、マウス操作、OFF のまま完成
 //   C. 音声ファイルが1本も読めない（通信を遮断）: それでもゲームが最後まで進むか
 // hold（持ったとき）は、指が動いてドラッグが始まった時点で鳴る（BRIEF4: 動かさずに離すタップは音フック。tools/e2e-hook.cjs）
 const path = require('node:path');
@@ -112,6 +112,10 @@ async function open(browser, { url, ios = false, blockAudio = false }) {
     plays: () => api(() => window.__plays),
     media: () => api(() => window.__mediaState()),
     async waitIdle() { await page.waitForFunction(() => PrefPuzzle.debug.isIdle(), null, { timeout: 5000 }); await sleep(30); },
+    // はまったときの placed が（カチッが鳴り終わってから）鳴り始めるまで待つ（BRIEF7）
+    async placedVoice(id) {
+      await page.waitForFunction((f) => window.__plays.some((x) => x.src === f), FILES.placed[id], { timeout: 3000 }).catch(() => {});
+    },
     async trayReady() {
       await page.waitForFunction(() => PrefPuzzle.debug.isIdle() && PrefPuzzle.debug.trayPieces().every((p) => p.state !== 'tray' || p.ready), null, { timeout: 5000 });
       return (await api(() => PrefPuzzle.debug.trayPieces())).filter((p) => p.state === 'tray');
@@ -192,13 +196,17 @@ const isEnc = (f) => FILES.enc.includes(f);
     await sleep(170);
     await h.touchUp();
     await h.waitIdle();
+    await h.placedVoice(p1.id);
     await sleep(250);
     let st = await h.vstate();
     const log1 = await h.vlog();
     check(st.unlocked && log1.some((e) => e.kind === 'unlocked'), `指を離したときに解錠（${log1.filter((e) => e.kind === 'unlocked').map((e) => e.by).join()}）`);
     plays = await h.plays();
     const placed1 = plays.filter((x) => x.src === FILES.placed[p1.id]).slice(-1)[0];
+    const snap1 = plays.filter((x) => x.src === FILES.snap).slice(-1)[0];
     let media = await h.media();
+    check(snap1 && snap1.allowed && !snap1.gesture && placed1 && snap1.t < placed1.t,
+      `はまった瞬間にまずカチッ（${FILES.snap}、BRIEF7）が同じ <audio> で鳴り、その後に placed（${placed1 && snap1 ? Math.round(placed1.t - snap1.t) : '?'}ms 後）`);
     check((await h.status()).placed === 1 && placed1 && placed1.allowed && !placed1.gesture && media.length === 1 && media[0].src === FILES.placed[p1.id] && !media[0].paused && media[0].time > 0.05,
       `はまったとき placed が鳴る（操作の外のタイミングでも解錠済みなので再生、${FILES.placed[p1.id]} ${media[0] && media[0].time.toFixed(2)}s）`);
 
@@ -272,9 +280,9 @@ const isEnc = (f) => FILES.enc.includes(f);
     await h.touchDrag(p, await h.target(p2.id)); // 持つ＋はまる
     await h.waitIdle();
     await sleep(200);
-    const offLog = (await h.vlog()).filter((e) => ['hold', 'placed', 'miss'].includes(e.kind)).slice(-4);
-    check((await h.status()).placed === 2 && (await h.plays()).length === playsBeforeOff && (await h.media()).every((m) => m.paused) && offLog.every((e) => e.muted),
-      `OFF の間は持つ・間違える・はまるのどれでも鳴らない（${offLog.map((e) => e.kind + (e.muted ? ':無音' : ':鳴った')).join(' ')}）`);
+    const offLog = (await h.vlog()).filter((e) => ['hold', 'placed', 'miss', 'snap'].includes(e.kind)).slice(-5);
+    check((await h.status()).placed === 2 && (await h.plays()).length === playsBeforeOff && (await h.media()).every((m) => m.paused) && offLog.length === 5 && offLog.every((e) => e.muted) && offLog.some((e) => e.kind === 'snap'),
+      `OFF の間は持つ・間違える・はまる（カチッも）のどれでも鳴らない（${offLog.map((e) => e.kind + (e.muted ? ':無音' : ':鳴った')).join(' ')}）`);
     await h.tapButton();
     check((await h.vstate()).enabled && (await h.plays()).length === playsBeforeOff, 'もう一度押すと ON（押しただけでは何も鳴らない）');
 
@@ -290,15 +298,24 @@ const isEnc = (f) => FILES.enc.includes(f);
       const hp = (await h.plays()).slice(-1)[0];
       await h.touchMoveTo(p, { x: t.x, y: t.y + 28 });
       await sleep(170);
+      const n0 = (await h.plays()).length;
       await h.touchUp();
       await h.waitIdle();
-      const pl = (await h.plays()).filter((x) => x.src === FILES.placed[p.id]).slice(-1)[0];
+      // 最後の1県は、カチッの後に placed ではなく完成の音（紙吹雪と同時に頼まれ、カチッが鳴り終わるのを待って鳴る）
+      const last = (await h.status()).done;
+      if (last) await h.page.waitForFunction(() => window.__plays.some((x) => /^complete_/.test(x.src)), null, { timeout: 3000 }).catch(() => {});
+      else await h.placedVoice(p.id);
+      const after = (await h.plays()).slice(n0);
+      const pl = after.filter((x) => (last ? FILES.complete.includes(x.src) : x.src === FILES.placed[p.id])).slice(-1)[0];
+      const sn = after.find((x) => x.src === FILES.snap);
+      const desc = `[${after.map((x) => x.src + (x.allowed ? '' : '(拒否)')).join('+')}]`;
       if (!(hp && hp.src === FILES.hold[p.id] && hp.allowed)) bad.push(`${p.id}:hold`);
-      if (!(pl && pl.allowed)) bad.push(`${p.id}:placed`);
+      if (!(sn && sn.allowed && pl && sn.t < pl.t)) bad.push(`${p.id}:snap${desc}`);
+      if (!(pl && pl.allowed)) bad.push(`${p.id}:${last ? 'complete' : 'placed'}${desc}`);
       count++;
     }
     const total = (await h.status()).placed;
-    check(total === 47 && bad.length === 0, `残り ${count} 県すべてで、その県の hold（持った瞬間）と placed（はまった時）が鳴る` + (bad.length ? ' NG: ' + bad.join(',') : ''));
+    check(total === 47 && bad.length === 0, `残り ${count} 県すべてで、その県の hold（持った瞬間）と、カチッ → placed（はまった時。最後の1県はカチッ → 完成）が鳴る` + (bad.length ? ' NG: ' + bad.join(',') : ''));
 
     // 完成: 紙吹雪と同時に complete
     await sleep(500);
@@ -308,7 +325,8 @@ const isEnc = (f) => FILES.enc.includes(f);
     const lastPlay = (await h.plays()).slice(-1)[0];
     check(clog.length === 1 && FILES.complete.includes(clog[0].file) && lastPlay.src === clog[0].file && lastPlay.allowed && media[0].src === clog[0].file && !media[0].paused,
       `完成すると complete が1回鳴る（${clog[0] && clog[0].file}）`);
-    check(cStart != null && clog[0] && clog[0].t >= cStart && clog[0].t - cStart < 40, `complete は紙吹雪が出るのと同時（差 ${clog[0] && cStart != null ? (clog[0].t - cStart).toFixed(0) : '?'}ms）`);
+    check(cStart != null && clog[0] && clog[0].t >= cStart && clog[0].t - cStart < 40 && (clog[0].waited || 0) < 600,
+      `complete は紙吹雪が出るのと同時（差 ${clog[0] && cStart != null ? (clog[0].t - cStart).toFixed(0) : '?'}ms。最後の1県のカチッがまだ鳴っていれば、鳴り終わるまで ${clog[0] && clog[0].waited || 0}ms 待つ）`);
     st = await h.vstate();
     check(st.errors === 0 && h.errors.length === 0 && h.outside.length === 0, `読み込みエラー・ページエラー・外部通信なし（音声ファイル要求 ${h.audioReqs.length} 回）`);
     await h.context.close();
@@ -318,10 +336,10 @@ const isEnc = (f) => FILES.enc.includes(f);
   console.log('\n[B] ふつうの Chromium・HTTP 配信（公開ページ相当、マウス操作）');
   {
     const h = await open(browser, { url: server.url + 'index.html' });
-    // 全101本がブラウザで読み込めるか（別ページで長さを読む）
+    // 全102本（声101本とカチッ）がブラウザで読み込めるか（別ページで長さを読む）
     const probe = await h.context.newPage();
     await probe.goto(server.url + 'index.html');
-    const names = [...Object.values(FILES.hold), ...Object.values(FILES.placed), ...FILES.enc, ...FILES.complete];
+    const names = [...Object.values(FILES.hold), ...Object.values(FILES.placed), ...FILES.enc, ...FILES.complete, FILES.snap];
     const durs = await probe.evaluate(async (list) => {
       const out = {};
       for (const f of list) {
@@ -338,7 +356,7 @@ const isEnc = (f) => FILES.enc.includes(f);
     await probe.close();
     const vals = Object.values(durs);
     const range = (pre) => { const v = Object.entries(durs).filter(([f]) => pre(f)).map(([, d]) => d); return `${Math.min(...v).toFixed(1)}〜${Math.max(...v).toFixed(1)}s`; };
-    check(names.length === 101 && vals.every((d) => d > 0.3), `全101本がブラウザで読み込める（hold ${range((f) => f.endsWith('_hold.mp3'))}、placed ${range((f) => f.endsWith('_placed.mp3'))}、励まし ${range((f) => f.startsWith('enc'))}、完成 ${range((f) => f.startsWith('complete'))}）`);
+    check(names.length === 102 && vals.every((d) => d > 0.2), `全102本がブラウザで読み込める（hold ${range((f) => f.endsWith('_hold.mp3'))}、placed ${range((f) => f.endsWith('_placed.mp3'))}、励まし ${range((f) => f.startsWith('enc'))}、完成 ${range((f) => f.startsWith('complete'))}、カチッ ${range((f) => f === FILES.snap)}）`);
 
     await sleep(1000);
     check(h.audioReqs.length === 0 && (await h.plays()).length === 0, 'ページを開いただけでは音声を読み込まず、再生もしない');
