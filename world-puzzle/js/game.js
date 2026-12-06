@@ -15,11 +15,17 @@
  * レベルは localStorage に保存し、40か国はめたら（完成）1つ上げる（99 は 99 のまま）。
  *
  * 音声（BRIEF2。BRIEF.md の「音なし」を上書き）は voice.js（WorldVoice）が鳴らす。ここからは場面を知らせるだけ:
- *   持ったとき（grab）… その国の hold / はまったとき（finishPlace）… その国の placed /
+ *   ドラッグを始めたとき（startDrag）… その国の hold / はまったとき（finishPlace）… その国の placed /
  *   地図の違う場所で離したとき（release）… 励まし（トレイの上に戻しただけ・中断のときは鳴らさない） /
  *   完成（紙吹雪が出るのと同時、stepConfetti）… 完成の音。最後の国は placed の代わりに完成の音
- *   （placed を鳴らしても 0.3秒後の完成の音で打ち切られるため）。
+ *   （placed を鳴らしても 0.3秒後の完成の音で打ち切られるため） /
+ *   タップしたとき（release）… その国の音フック（BRIEF4。hold とは別系統の素材 hooks/）。
  *   音声が読み込めない・voice.js が無いときも、遊びは何も変わらない。
+ *
+ * タップとドラッグ（BRIEF4。都道府県版 pref-puzzle と同じ方式）: トレイのピースは触ったらすぐ指に付いて浮き、
+ *   国名のひらがなも出る（見た目は今まで通り）。指が TAP_SLOP 以上動いたらドラッグの始まりで、国名ボイス（hold）と
+ *   難易度の介助（自動ズーム・ヒントの光・持っている間の国境）を始める。動かさずに離したらタップで、ピースはトレイに戻り、
+ *   その国の音フックを鳴らす（はめる判定・励まし・介助はしない）。はまったときは今まで通り placed だけで、音フックは鳴らさない。
  *
  * 描画は Canvas 3層:
  *   #map  … 地図（土台はグレー、日本と、はまった国は緑）。画面より一回り大きく描いておき、
@@ -61,11 +67,11 @@
     try { K[kind](arg); } catch (_) { /* 表示なしで続行 */ }
   }
 
-  // 音声（voice.js / BRIEF2）。読み込まれていなくても、例外が起きてもゲームは止めない
-  function voice(kind, arg) {
+  // 音声（voice.js / BRIEF2・音フックは BRIEF4）。読み込まれていなくても、例外が起きてもゲームは止めない
+  function voice(kind, arg, arg2) {
     var V = window.WorldVoice;
     if (!V || typeof V[kind] !== 'function') return;
-    try { V[kind](arg); } catch (_) { /* 無音で続行 */ }
+    try { V[kind](arg, arg2); } catch (_) { /* 無音で続行 */ }
   }
 
   var COLORS = {
@@ -91,6 +97,7 @@
   var MAX_DPR = 2;
   var MAX_CANVAS_PX = 16e6;  // iOS Safari の Canvas 1枚あたりの上限（約1677万px）より少し小さく
   var TOUCH_LIFT = 28;       // 指で持つときはピースを少し上に浮かせ、指で隠れないようにする[px]
+  var TAP_SLOP = { mouse: 5, other: 10 }; // 触った所からこれ以上動いたらドラッグ、動かさずに離したらタップ（BRIEF4。都道府県版と同じ）[px]
   var TRAY_POP = 1.06;       // トレイで持ち上げたときに少しふくらませる
   var LIFT_MS = 140, SNAP_MS = 170, RETURN_MS = 280, FLASH_MS = 450;
   var POP_MS = 340, POP_STAGGER = 70, DEAL_DELAY = 260;
@@ -315,10 +322,10 @@
     return null;
   }
 
+  // トレイのピースに触れた: すぐ指に付いて浮く。タップかドラッグかは、指が動くか離すまで決めない（BRIEF4）
   function grab(it, e) {
     pointers.clear();
     gesture = null;
-    viewAnim = null;
     if (e.pointerId >= 0) { try { stage.setPointerCapture(e.pointerId); } catch (_) { /* 合成イベント */ } }
     var c = it.country, x = e.clientX, y = e.clientY;
     var s1 = view.s * c.mag, k = s1 / it.ts, b = c.coreBox;
@@ -331,11 +338,33 @@
       it: it, country: c, pointerId: e.pointerId, phase: 'held', t0: now(), fx: x, fy: y, grabY: y,
       lift: e.pointerType === 'touch' ? TOUCH_LIFT : 0,
       from: { dx: fromDx, dy: fromDy, s: it.ts },
-      to: { dx: toDx, dy: toDy, s: s1 }
+      to: { dx: toDx, dy: toDy, s: s1 },
+      x0: x, y0: y, slop: e.pointerType === 'mouse' ? TAP_SLOP.mouse : TAP_SLOP.other,
+      dragging: false // 指が動くまではタップかドラッグか決めない
     };
-    kana('show', c.kana);
-    voice('hold', c.order);
-    beginSelection(c, active.t0); // 難易度の介助（自動ズーム・ヒントの光・持っている間の国境）
+    kana('show', c.kana); // 持った（触れて持ち上がった）ときに国名のひらがな。タップで音フックを聞くときも同じ（BRIEF のまま）
+    dirty.tray = dirty.fx = true;
+    schedule();
+  }
+
+  // ドラッグが始まった（指が TAP_SLOP 以上動いた）: 国名ボイス（hold）と難易度の介助（自動ズーム・ヒントの光・持っている間の国境）を始める。
+  // 前の選択から戻っている途中の表示の動きは、ここで止める（タップだけなら止めずに最後まで戻す）
+  function startDrag(a) {
+    if (a.dragging) return;
+    a.dragging = true;
+    viewAnim = null;
+    voice('hold', a.country.order);
+    beginSelection(a.country, now());
+    dirty.fx = true;
+    schedule();
+  }
+
+  // タップで戻っている途中のピースは、次にトレイを触ったときすぐトレイに戻す（続けてタップして音を聞けるように）
+  function settleTap() {
+    if (!active || active.phase !== 'return' || !active.tap) return;
+    active.it.state = 'tray';
+    active = null;
+    kana('dodge', null);
     dirty.tray = dirty.fx = true;
     schedule();
   }
@@ -364,16 +393,19 @@
     };
   }
 
-  // 指を離した: 近ければはめる、違えばトレイに戻す
+  // 指を離した: 近ければはめる、違えばトレイに戻す。動かさずに離した（タップ）ときはトレイに戻して音フックを鳴らす（BRIEF4）
   function release(cancelled) {
     var a = active, t = now(), pose = heldPose(t), ok = false;
-    var overMap = !cancelled && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
+    var tap = !cancelled && !a.dragging;
+    var overMap = !cancelled && a.dragging && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
     if (overMap) {
       var w = toWorld(pose.x, pose.y);
       ok = Geo.isSnap(a.country, w[0], w[1], view.s);
     }
     if (overMap && !ok) voice('miss'); // 地図の違う場所で離した（トレイの上に戻しただけ・中断のときは鳴らさない）
-    endSelection(ok);
+    if (tap) voice('hook', a.country.order, a.country.iso); // タップ: その国の音フック（はめる判定・励ましはしない）
+    if (a.dragging) endSelection(ok); // タップ・動かす前の中断では介助を始めていない
+    a.tap = tap;
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
     a.start = pose;
@@ -1095,7 +1127,8 @@
     if (e.isPrimary && pointers.size) { pointers.clear(); gesture = null; }
     var x = e.clientX, y = e.clientY;
     if (y >= L.trayTop) {
-      // ピースを掴む（地図を操作中・ほかのピースが動いている間・完成後は掴まない）
+      // ピースを掴む（地図を操作中・ほかのピースが動いている間・完成後は掴まない。タップで戻っている途中のピースは待たない）
+      settleTap();
       if (active || game.done || pointers.size) return;
       var it = hitTray(x, y);
       if (it) grab(it, e);
@@ -1111,6 +1144,7 @@
 
   function onPointerMove(e) {
     if (active && active.phase === 'held' && e.pointerId === active.pointerId) {
+      if (!active.dragging && Math.hypot(e.clientX - active.x0, e.clientY - active.y0) >= active.slop) startDrag(active);
       active.fx = e.clientX;
       active.fy = e.clientY;
       dirty.fx = true;
@@ -1324,6 +1358,7 @@
         var it = game.batch.filter(function (i) { return i.state === 'tray' && now() >= i.popT0; })[0];
         if (!it) { await sleep(40); continue; }
         grab(it, { pointerId: -1, clientX: it.cx, clientY: it.cy, pointerType: 'mouse' });
+        startDrag(active); // 運ぶ（タップではない。BRIEF4）
         while (viewAnim && active && active.phase === 'held') await sleep(20); // 自動ズーム（BRIEF3）で寄り終わってから運ぶ
         var tg = toScreen(it.country.center[0], it.country.center[1]);
         var f = fingerFor(tg[0], tg[1], now() + LIFT_MS);
@@ -1374,11 +1409,13 @@
       screenOf: function (lon, lat) { var p = Geo.project(lon, lat); var sc = toScreen(p[0], p[1]); return { x: sc[0], y: sc[1] }; },
       fingerFor: function (x, y) { return active && active.phase === 'held' ? fingerFor(x, y, now() + LIFT_MS) : null; },
       // 持っているピースの今の姿勢（倍率がトレイの均一表示〜地図の実寸のどこにいるか）
+      // dragging: ドラッグが始まったか（false のまま離すとタップ。BRIEF4）、tap: タップで戻っている途中か
       held: function () {
         if (!active) return null;
         var pose = active.phase === 'held' ? heldPose(now()) : active.pose;
-        return { order: active.country.order, phase: active.phase, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap, trayS: active.it.ts, mapS: view.s * active.country.mag, approach: active.phase === 'held' ? approachOf(active) : null };
+        return { order: active.country.order, phase: active.phase, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap, trayS: active.it.ts, mapS: view.s * active.country.mag, approach: active.phase === 'held' ? approachOf(active) : null, dragging: !!active.dragging, tap: !!active.tap };
       },
+      tapSlop: TAP_SLOP,
       // 国（iso）の内部の確かな1点の画面位置（最低サイズ化した国は拡大後）。wrapped なら反対の端のポリゴンのうち最大のもの
       insidePoint: function (iso, wrapped) {
         var c = world.byIso[iso];
