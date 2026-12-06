@@ -13,6 +13,11 @@
  * - 表の下に、音フック（BRIEF4）の CC-BY 素材のクレジットを小さく載せる（固定UIは増やさない。表を開いている間だけ出る）。
  *   文面は hooks_manifest.md の「クレジット表記」欄そのまま（作者名 / タイトル / URL）で、tools/build-hook-credits.mjs が
  *   作る data/hook_credits.js から読む。リンクにはしない（子どもが押してゲームの外へ出ないように）。
+ * - やさしいモード（BRIEF8 世界版、2歳向け、レベルとは別の独立モード。都道府県版 pref-puzzle/js/level.js と同じ方式）:
+ *   このボタンを長押し（LONG_MS）すると ON/OFF（固定UIは増やさない）。押している間はボタンが外側から塗られていき、
+ *   塗り終わると切り替わる（長押しのときは、指を離しても表は開かない）。指が MOVE_PX 以上動いたら長押しをやめる。
+ *   モード中はボタンを桃色にして、数字の代わりに「やさしい」と出す（大人向けの表示）。表を開くと、上に「やさしいモードで最初から」
+ *   があり、数字を選ぶとやさしいモードを終えてそのレベルで始める。ふだんは表の下に長押しの案内を小さく出す。
  */
 (function () {
   'use strict';
@@ -20,8 +25,13 @@
   var Game = window.WorldPuzzle, Lv = window.WorldLevel, CREDITS = window.WORLD_HOOK_CREDITS;
   var btn = document.getElementById('level-toggle');
   if (!Game || !Lv || !btn) return;
-  var numEl = btn.querySelector('.num'), pendingEl = btn.querySelector('.pending');
+  var numEl = btn.querySelector('.num'), pendingEl = btn.querySelector('.pending'), easyEl = btn.querySelector('.easy-label');
+  if (!easyEl) { easyEl = document.createElement('span'); easyEl.className = 'easy-label'; btn.appendChild(easyEl); }
   var overlay = null;
+  var LONG_MS = 800;   // やさしいモードの切り替え: この時間押し続ける
+  var MOVE_PX = 16;    // 押している指がこれ以上動いたら長押しをやめる
+  var press = null;    // 長押しの途中 { id, x, y, timer, ctx }
+  var swallowClick = false; // 長押しで切り替えた直後の click では表を開かない
 
   var PHASES = [
     { from: 1, to: 25, cls: 'ph-zoom', label: 'ズーム' },
@@ -42,11 +52,15 @@
 
   function render(info, reason) {
     info = info || Game.level();
-    var n = shownLevel(info);
+    var n = shownLevel(info), easy = !!info.easy;
     numEl.textContent = String(n);
     pendingEl.textContent = !info.done && info.pending != null ? '→' + info.pending : '';
-    btn.setAttribute('aria-label', 'レベル ' + n + (pendingEl.textContent ? '（次の回は ' + info.pending + '）' : ''));
-    if (reason === 'clear') {
+    btn.classList.toggle('easy', easy);
+    if (easyEl.textContent !== (easy ? 'やさしい' : '')) easyEl.textContent = easy ? 'やさしい' : '';
+    btn.setAttribute('aria-label', easy ? 'やさしいモード（長押しで終わる）'
+      : 'レベル ' + n + (pendingEl.textContent ? '（次の回は ' + info.pending + '）' : '') + '（長押しでやさしいモード）');
+    // 完成してレベルが上がったときだけ数字をふくらませる（やさしいモードで遊んだ回はレベルが上がらない）
+    if (reason === 'clear' && !info.easyRound) {
       btn.classList.remove('bump');
       void btn.offsetWidth; // アニメーションをやり直す
       btn.classList.add('bump');
@@ -58,12 +72,54 @@
 
   btn.addEventListener('click', function (e) {
     e.preventDefault();
+    if (swallowClick) { swallowClick = false; return; } // 長押しで切り替えた: 表は開かない
     if (overlay) close(); else openPicker();
   });
-  // ボタンを押しても地図やピースの操作が始まらないように
-  btn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-  btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  btn.addEventListener('animationend', function () { btn.classList.remove('bump'); });
+  // ボタンを押しても地図やピースの操作が始まらないように。押し続けたら、やさしいモードの切り替え（表を開いている間は長押ししない）
+  btn.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+    swallowClick = false;
+    cancelPress();
+    if (e.button > 0 || overlay) return;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, ctx: false, timer: setTimeout(firePress, LONG_MS) };
+    btn.style.setProperty('--press-ms', LONG_MS + 'ms');
+    btn.classList.remove('toggled');
+    btn.classList.remove('bump');
+    btn.classList.add('pressing');
+  });
+  window.addEventListener('pointerup', function (e) { if (press && e.pointerId === press.id) cancelPress(); }, true);
+  window.addEventListener('pointermove', function (e) {
+    if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_PX) cancelPress();
+  }, true);
+  // Android などは長押しで contextmenu を出し、続けて pointercancel を送ることがある: そのときは長押しを続ける
+  window.addEventListener('pointercancel', function (e) { if (press && e.pointerId === press.id && !press.ctx) cancelPress(); }, true);
+  btn.addEventListener('contextmenu', function (e) { e.preventDefault(); if (press) press.ctx = true; });
+  btn.addEventListener('animationend', function (e) {
+    if (e.animationName === 'level-press') return; // 塗り終わり（切り替えは firePress で）
+    btn.classList.remove('bump');
+    btn.classList.remove('toggled');
+  });
+  window.addEventListener('blur', cancelPress);
+
+  function cancelPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press = null;
+    btn.classList.remove('pressing');
+  }
+
+  // 長押しが決まった: やさしいモードを切り替える
+  function firePress() {
+    press = null;
+    btn.classList.remove('pressing');
+    swallowClick = true;
+    close();
+    Game.setEasy(!Game.isEasy());
+    render();
+    btn.classList.remove('bump');
+    void btn.offsetWidth; // アニメーションをやり直す
+    btn.classList.add('toggled');
+  }
 
   function close() {
     if (!overlay) return;
@@ -92,6 +148,18 @@
   function openPicker() {
     var info = Game.level();
     var panel = openOverlay('レベルを選ぶ');
+    if (info.easy) {
+      // やさしいモード中: 上に「やさしいモードで最初から」。数字を選ぶとやさしいモードを終える
+      var box = el('div', 'level-easy');
+      box.appendChild(el('div', 'level-easy-title', 'やさしいモード'));
+      var again = el('button', 'level-easy-start', 'やさしいモードで最初から');
+      again.type = 'button';
+      again.setAttribute('data-choice', 'easy-restart');
+      again.addEventListener('click', function () { Game.startRound(Game.level().saved); close(); });
+      box.appendChild(again);
+      box.appendChild(el('div', 'level-easy-note', '数字を選ぶと、やさしいモードを終えてそのレベルで始めます（Lv ボタンの長押しでも終わります）'));
+      panel.appendChild(box);
+    }
     panel.appendChild(el('div', 'level-title', 'レベル'));
     var grid = el('div', 'level-grid');
     var cur = shownLevel(info);
@@ -101,7 +169,7 @@
       c.setAttribute('data-level', String(n));
       PHASES.forEach(function (ph) { if (n >= ph.from && n <= ph.to) c.classList.add(ph.cls); });
       if (n === cur) { c.classList.add('current'); c.setAttribute('aria-current', 'true'); }
-      if (!info.done && info.pending === n) c.classList.add('pending');
+      if (!info.easy && !info.done && info.pending === n) c.classList.add('pending');
       grid.appendChild(c);
     }
     grid.addEventListener('click', function (e) {
@@ -117,6 +185,7 @@
       legend.appendChild(item);
     });
     panel.appendChild(legend);
+    if (!info.easy) panel.appendChild(el('div', 'level-easy-hint', 'Lv ボタンを長押しすると、やさしいモード（2歳向け: 正解の場所が光り、近くで離せばはまる）'));
     var credits = creditsBlock();
     if (credits) panel.appendChild(credits);
     var focus = grid.querySelector('.current');
@@ -149,6 +218,7 @@
   function choose(n) {
     var info = Game.level();
     if (!info.started) return close();
+    if (info.easy) { Game.setEasy(false, false); Game.startRound(n); return close(); } // やさしいモードを終えて、選んだレベルで始める
     if (info.done) { Game.startRound(n); return close(); }       // 完成後: 次の回をそのレベルで始める
     if (info.placed === 0) {                                      // まだ1か国もはめていない: すぐ切り替える
       if (n !== info.round) Game.startRound(n);
