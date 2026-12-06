@@ -19,7 +19,7 @@
 //   - トレイ: 全40か国が、レベルで決まる 4〜8 枠のどの数でも均一表示に収まる
 //   - 外部リソース・音: index.html と js/ に外部 URL がない。音を出すのは js/voice.js の HTMLAudio だけ
 //     （BRIEF2 が BRIEF.md の「音なし」を上書き。Web Audio・読み上げは使わない）。
-//     読み込み順が data → voice_files → geo → difficulty → kana → voice → game → level。
+//     読み込み順が data → voice_files → hook_credits → geo → difficulty → kana → voice → game → level。
 //     固定UIは音声・「あ」・レベルのボタンの3つだけで（BRIEF3）、重ならない
 //   - 難易度（BRIEF3）: js/difficulty.js の地域区分・隣接地域が BRIEF3.md の表と一致し、40か国＋日本を1つずつ含む。
 //     半球は面積最大ポリゴンの重心経度で決まる。レベル1〜99 の配分（付録）どおりの値で、どの軸もレベルが上がって易しくならない
@@ -31,9 +31,18 @@
 //     ファイル名が {order2桁}_{声色}_{hold|placed}。励まし5本・完成2本の声色も表どおり。合計87本。
 //     audio/ にあるファイルはすべて一覧に載っている名前の MP3。励まし5本は audio/ にあり、pref-puzzle の MP3 と同一。
 //     hold/placed/complete の82本は後日追加なので、無くても NG にしない（--strict-audio を付けると87本すべて必須）
+//   - 音フック（BRIEF4）: hooks/ に GeoJSON の order 1〜40・iso_a3 で決まる {order2桁}_{ISO}.mp3 がちょうど40本（不足・余分・命名違いなし）、
+//     どれも MP3（MPEG1 Layer III・48kHz・モノラル・64kbps）で中身が互いに違い、長さが台帳とほぼ同じ（±0.15秒）。
+//     hooks_manifest.md の表が order 1〜40 を1行ずつ持ち、国名が GeoJSON（ひらがな（表記））と一致、ライセンスは CC0 か CC-BY、
+//     元URL は作者本人の Freesound の素材ページで重複なし、クレジット表記は CC-BY なら「作者名 / タイトル / URL」・CC0 なら不要の注記、
+//     内訳が台帳の「ライセンス内訳」の行と一致。data/hook_credits.js（アプリ内に出すクレジット）が台帳から作ったものと一致し、
+//     CC-BY の全件を載せている。コード: 音フックは voice.js が hooks/ から鳴らし、game.js はタップ（release のタップの経路）でだけ鳴らす
+//     （はまったとき finishPlace では鳴らさない、hold はドラッグを始めたとき startDrag）。level.js がクレジットを出す（リンクにしない）
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { buildVoiceList } from './build-voice-list.mjs';
+import { parseManifest as parseHookManifest, creditsFrom as hookCreditsFrom, CC0_NOTE, MANIFEST as HOOK_MANIFEST } from './build-hook-credits.mjs';
 
 const require = createRequire(import.meta.url);
 const Geo = require('../js/geo.js');
@@ -180,7 +189,7 @@ ok(jsFiles.includes('voice.js'), 'js/voice.js がない');
 const voiceJs = jsFiles.includes('voice.js') ? readFileSync(here('js/voice.js'), 'utf8') : '';
 ok(/var BASE = 'audio\/';/.test(voiceJs), '音声を audio/ の相対パスで読み込んでいない');
 const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((x) => x[1]);
-ok(JSON.stringify(scripts) === JSON.stringify(['data/world_countries_simplified.js', 'data/voice_files.js', 'js/geo.js', 'js/difficulty.js', 'js/kana.js', 'js/voice.js', 'js/game.js', 'js/level.js']), '読み込み順が想定外: ' + scripts.join(', '));
+ok(JSON.stringify(scripts) === JSON.stringify(['data/world_countries_simplified.js', 'data/voice_files.js', 'data/hook_credits.js', 'js/geo.js', 'js/difficulty.js', 'js/kana.js', 'js/voice.js', 'js/game.js', 'js/level.js']), '読み込み順が想定外: ' + scripts.join(', '));
 // 固定UI（BRIEF2 (a)・BRIEF3）: 音声・「あ」・レベルの3つだけ。音声ボタンはアイコンのみ・既定 ON。右上に同じ高さで並び、重ならない
 const buttons = [...html.matchAll(/<button\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)].map((x) => ({ id: x[1], tag: x[0], text: x[2].replace(/<[^>]*>/g, '').trim() }));
 ok((html.match(/<button/g) || []).length === 3 && buttons.length === 3 && ['voice-toggle', 'kana-toggle', 'level-toggle'].every((id) => buttons.some((b) => b.id === id)),
@@ -457,6 +466,113 @@ let split = null;
   ok((gameJs.match(/setMagnification\(/g) || []).length === 1, '最低サイズ化の拡大率を決め直している（レベルで変えないこと）');
 }
 
+// 10. 音フック（BRIEF4）
+// MP3 の先頭フレームの形式と、固定ビットレートとして見た長さ[秒]（先頭の Xing/Info フレームや末尾の詰め物も含むので、実際より 0.05秒ほど長く出る）
+function mp3Info(b) {
+  let p = 0;
+  if (b.length > 10 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) {
+    // ID3v2 タグ（大きさは syncsafe 整数。フッター付きなら +10）
+    p = 10 + (((b[6] & 0x7f) << 21) | ((b[7] & 0x7f) << 14) | ((b[8] & 0x7f) << 7) | (b[9] & 0x7f)) + ((b[5] & 0x10) ? 10 : 0);
+  }
+  while (p + 4 <= b.length && !(b[p] === 0xff && (b[p + 1] & 0xe0) === 0xe0)) p++;
+  if (p + 4 > b.length) return null;
+  const ver = (b[p + 1] >> 3) & 3, layer = (b[p + 1] >> 1) & 3;
+  const bri = b[p + 2] >> 4, sri = (b[p + 2] >> 2) & 3, ch = b[p + 3] >> 6;
+  const mpeg1 = ver === 3, layer3 = layer === 1;
+  const kbps = mpeg1 && layer3 ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][bri] || 0 : 0;
+  const hz = mpeg1 ? [44100, 48000, 32000][sri] || 0 : 0;
+  return { mpeg1, layer3, kbps, hz, mono: ch === 3, sec: kbps ? ((b.length - p) * 8) / (kbps * 1000) : NaN };
+}
+const hookRows = [];
+const hookInfo = { files: 0, bytes: 0, secs: [], credits: 0 };
+{
+  // 10-1. hooks/ のファイル: GeoJSON の order 1〜40 と iso_a3 で決まる名前がちょうど40本
+  const want = [...byOrder.keys()].sort((a, b) => a - b).map((o) => ({ order: o, file: `${String(o).padStart(2, '0')}_${byOrder.get(o).iso_a3}.mp3` }));
+  ok(want.length === 40 && want.every((w, i) => w.order === i + 1), '音フック: GeoJSON の order 1〜40 がそろっていない');
+  const names = existsSync(here('hooks')) ? readdirSync(here('hooks')).filter((f) => !f.startsWith('.')).sort() : [];
+  const wantNames = new Set(want.map((w) => w.file));
+  const missing = want.filter((w) => !names.includes(w.file)).map((w) => w.file);
+  const extra = names.filter((f) => !wantNames.has(f));
+  ok(missing.length === 0, `音フック: hooks/ に無いファイル（命名は {order2桁}_{ISO}.mp3）: ${missing.join(', ')}`);
+  ok(extra.length === 0, `音フック: hooks/ に余分・命名違いのファイルがある: ${extra.join(', ')}`);
+
+  // 10-2. 台帳（hooks_manifest.md）
+  let manifestText = '', rows = [];
+  try {
+    manifestText = readFileSync(HOOK_MANIFEST, 'utf8');
+    rows = parseHookManifest(manifestText);
+  } catch (e) { errors.push('音フック: hooks_manifest.md を読めない: ' + e.message); }
+  hookRows.push(...rows);
+  ok(rows.length === 40 && rows.every((r, i) => r.order === i + 1 && r.orderText === String(i + 1)), `音フック: hooks_manifest.md の表が order 1〜40 を1行ずつ順に並べていない（${rows.length} 行）`);
+  const rowOf = new Map(rows.map((r) => [r.order, r]));
+  for (const r of rows) {
+    const g = byOrder.get(r.order);
+    ok(g && r.country === `${g.name_hiragana}（${g.name_ja}）`, `音フック order ${r.order}: 台帳の国「${r.country}」が GeoJSON（${g ? `${g.name_hiragana}（${g.name_ja}）` : 'なし'}）と一致しない`);
+    ok(r.license === 'CC0' || r.license === 'CC-BY', `音フック order ${r.order}: ライセンスが CC0 / CC-BY でない（${r.license}）`);
+    const um = /^https:\/\/freesound\.org\/people\/([^/]+)\/sounds\/(\d+)\/$/.exec(r.url);
+    ok(um && um[1] === r.author, `音フック order ${r.order}: 元URL が作者（${r.author}）の Freesound の素材ページでない（${r.url}）`);
+    ok(r.title !== '' && r.content !== '' && r.author !== '', `音フック order ${r.order}: 音の内容・素材タイトル・作者のどれかが空`);
+    if (r.license === 'CC-BY') ok(r.credit === `${r.author} / ${r.title} / ${r.url}`, `音フック order ${r.order}: クレジット表記が「作者名 / タイトル / URL」になっていない（${r.credit}）`);
+    else ok(r.credit === CC0_NOTE, `音フック order ${r.order}: CC0 のクレジット表記欄が「${CC0_NOTE}」でない（${r.credit}）`);
+    ok(r.seconds > 0.5 && r.seconds <= 4.5 + 1e-9, `音フック order ${r.order}: 台帳の長さ ${r.seconds} 秒が 0.5〜4.5秒の外`);
+  }
+  ok(new Set(rows.map((r) => r.url)).size === rows.length, '音フック: 同じ素材（元URL）が2か国で使われている');
+  const nCC0 = rows.filter((r) => r.license === 'CC0').length, nBY = rows.filter((r) => r.license === 'CC-BY').length;
+  hookInfo.cc0 = nCC0;
+  hookInfo.ccby = nBY;
+  const summary = /ライセンス内訳[:：]\s*CC0\s*(\d+)\s*本\s*\/\s*CC-BY\s*(\d+)\s*本/.exec(manifestText);
+  ok(summary && Number(summary[1]) === nCC0 && Number(summary[2]) === nBY,
+    `音フック: 表のライセンスの数（CC0 ${nCC0} / CC-BY ${nBY}）が台帳の「ライセンス内訳」の行（${summary ? `CC0 ${summary[1]} / CC-BY ${summary[2]}` : '読めない'}）と一致しない`);
+
+  // 10-3. 各ファイルの中身: MP3（MPEG1 Layer III・48kHz・モノラル・64kbps）、互いに別の中身、長さが台帳とほぼ同じ
+  const hashes = new Map();
+  for (const w of want) {
+    if (!names.includes(w.file)) continue;
+    const b = readFileSync(here('hooks/' + w.file));
+    hookInfo.files++;
+    hookInfo.bytes += b.length;
+    const h = createHash('sha1').update(b).digest('hex');
+    if (hashes.has(h)) errors.push(`音フック: hooks/${w.file} が ${hashes.get(h)} と同じ中身`);
+    hashes.set(h, w.file);
+    const info = b.length > 1000 ? mp3Info(b) : null;
+    ok(info && info.mpeg1 && info.layer3, `音フック: hooks/${w.file} が MP3（MPEG1 Layer III）でない`);
+    if (!info || !info.layer3) continue;
+    ok(info.hz === 48000 && info.mono && info.kbps === 64, `音フック: hooks/${w.file} の形式が 48kHz モノラル 64kbps でない（${info.hz}Hz・${info.mono ? 'モノラル' : 'ステレオ'}・${info.kbps}kbps）`);
+    hookInfo.secs.push(info.sec);
+    const r = rowOf.get(w.order);
+    if (r && isFinite(info.sec)) ok(Math.abs(info.sec - r.seconds) <= 0.15, `音フック: hooks/${w.file} の長さ（約 ${info.sec.toFixed(2)} 秒）が台帳の ${r.seconds} 秒と合わない`);
+  }
+
+  // 10-4. アプリ内のクレジット（data/hook_credits.js）: 台帳から作ったものと同じで、CC-BY の全件
+  const credPath = here('data/hook_credits.js');
+  const credText = existsSync(credPath) ? readFileSync(credPath, 'utf8') : '';
+  const cm = credText.match(/window\.WORLD_HOOK_CREDITS = ([\s\S]*);\s*$/);
+  let credits = null;
+  if (!cm) errors.push('音フック: data/hook_credits.js が無いか形式が想定外（node tools/build-hook-credits.mjs で作る）');
+  else { try { credits = JSON.parse(cm[1]); } catch (e) { errors.push('音フック: data/hook_credits.js を読めない: ' + e.message); } }
+  if (credits && rows.length) {
+    ok(JSON.stringify(credits) === JSON.stringify(hookCreditsFrom(rows)), '音フック: data/hook_credits.js が hooks_manifest.md と一致しない（node tools/build-hook-credits.mjs で作り直す）');
+    const items = credits.items || [];
+    hookInfo.credits = items.length;
+    const byRows = rows.filter((r) => r.license === 'CC-BY');
+    ok(items.length === byRows.length && byRows.every((r, i) => items[i] && items[i].order === r.order && items[i].credit === r.credit),
+      `音フック: アプリ内のクレジットが CC-BY の全 ${byRows.length} 件を台帳の表記のまま載せていない（${items.length} 件）`);
+  }
+
+  // 10-5. コードの経路（静的）
+  const src = (f) => (existsSync(here(f)) ? readFileSync(here(f), 'utf8') : '');
+  const fnBody = (text, name) => { const i = text.indexOf('function ' + name + '('); if (i < 0) return ''; const j = text.indexOf('\n  function ', i + 1); return text.slice(i, j < 0 ? undefined : j); };
+  const gameJs = src('js/game.js'), levelJs = src('js/level.js');
+  ok(/var HOOK_BASE = 'hooks\/';/.test(voiceJs) && /\bhook: function \(order, iso\)/.test(voiceJs), '音フック: voice.js が hooks/ の相対パスから鳴らしていない（WorldVoice.hook がない）');
+  ok((gameJs.match(/voice\('hook'/g) || []).length === 1 && /voice\('hook'/.test(fnBody(gameJs, 'release')) && /\btap\b/.test(fnBody(gameJs, 'release')),
+    '音フック: game.js で音フックを鳴らすのが、離したとき（release）のタップの経路の1か所だけになっていない');
+  ok(!/hook/.test(fnBody(gameJs, 'finishPlace')), '音フック: はまったとき（finishPlace）に音フックを鳴らしている（placed だけのはず）');
+  ok(/voice\('hold'/.test(fnBody(gameJs, 'startDrag')) && !/voice\('hold'/.test(fnBody(gameJs, 'grab')) && (gameJs.match(/voice\('hold'/g) || []).length === 1,
+    '音フック: hold がドラッグを始めたとき（startDrag）だけになっていない（タップでは鳴らさない）');
+  ok(/WORLD_HOOK_CREDITS/.test(levelJs) && /\.credit\b/.test(levelJs) && !/createElement\(['"]a['"]\)|['"]a['"],/.test(levelJs),
+    '音フック: level.js がクレジット（台帳の表記）を表示していない、またはリンクにしている');
+}
+
 // 結果
 console.log(`geojson: ${feats.length} features, ${points} points / 対象 ${targets.length} か国 / 日本 ${japans.length}`);
 console.log(`iPad 横 1366×1024: 地図 ${L.W}×${L.mapH}、全体表示 ${fit.s.toFixed(3)} px/度`);
@@ -464,6 +580,9 @@ console.log('最低サイズ化: ' + mags.map((x) => `${x.name}×${x.mag.toFixed
 console.table(r.rows.map((x) => ({ order: x.order, name: x.name, kana: x.kana, parts: x.parts, wrapped: x.wrapped, mag: x.mag, sidePx: x.sidePxAtFit, tolPxFit: x.tolPxMin, tolPxMax: x.tolPxMax, ok: x.ok })));
 console.log(`音声: 一覧 ${expected.length} 本（hold ${voiceList ? Object.keys(voiceList.hold).length : 0}・placed ${voiceList ? Object.keys(voiceList.placed).length : 0}・励まし ${voiceList ? voiceList.enc.length : 0}・完成 ${voiceList ? voiceList.complete.length : 0}）、` +
   `audio/ にあるもの ${presentAudio.length} 本、まだ無いもの ${missingAudio.length} 本` + (missingAudio.length ? (strictAudio ? '' : '（後日追加。無い間はその場面だけ無音で続行）') : ''));
+console.log(`音フック（BRIEF4）: hooks/ ${hookInfo.files} 本（${(hookInfo.bytes / 1024 / 1024).toFixed(2)}MB、長さ約 ` +
+  (hookInfo.secs.length ? `${Math.min(...hookInfo.secs).toFixed(2)}〜${Math.max(...hookInfo.secs).toFixed(2)} 秒` : '-') +
+  `）・台帳 ${hookRows.length} 行（CC0 ${hookInfo.cc0} / CC-BY ${hookInfo.ccby}）・アプリ内のクレジット ${hookInfo.credits} 件`);
 console.log('\n難易度（BRIEF3）');
 console.log('西半球の国: ' + hemiRows.filter((h) => h.hemi === 'west').map((h) => h.name).join('、'));
 console.log('自動ズームの倍率（全体表示に対する倍率。L1 地域 → L7 → L13 → L19 半球 → L25 ほぼ全世界）:');
