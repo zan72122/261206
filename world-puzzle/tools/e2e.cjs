@@ -4,8 +4,11 @@
 //
 // Playwright が必要（npm i -D playwright && npx playwright install chromium）。
 // iPad Pro 横画面（1366×1024、Retina）相当で index.html を file:// で直接開き、次を確認する:
-//   - 外部リソースへのアクセスがない／コンソールエラーがない／音を出す API を使わない
-//   - 固定UIは「あ」ボタン1つだけ。画面の文字はそのボタンと、ひらがな帯だけ
+//   - 外部リソースへのアクセスがない／コンソールエラーがない（まだ audio/ に置かれていない音声の
+//     「Failed to load resource」だけは除く。BRIEF2: 読み込めない音声は無音で続行）
+//   - 音（BRIEF2 が BRIEF.md の「音なし」を上書き）: ページを開いただけでは鳴らさない・ユーザーが触った後だけ・
+//     audio/ の相対パス（と解錠用の無音）だけ・Web Audio と読み上げは使わない。場面ごとの音は tools/e2e-voice.cjs
+//   - 固定UIは右上の「あ」と音声の2つのボタンだけで、重ならない。画面の文字は「あ」と、ひらがな帯だけ
 //   - 土台: 対象国はグレー、日本は最初から緑。±180度で分かれたチュクチは左上端にある
 //   - トレイは order の固定順で 4か国ずつ（1〜4, 5〜8, …, 37〜40）、トレイ内は左から order 順、各ピースは均一表示
 //   - 持って地図へ近づくと、トレイの均一表示から地図の実寸へ滑らかに変わる（大きい国は拡大、小さい国は縮小）。
@@ -24,6 +27,19 @@ const { chromium } = require('playwright');
 
 const outDir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'world-puzzle-e2e-'));
 fs.mkdirSync(outDir, { recursive: true });
+// 音声の再生ファイル一覧（data/voice_files.js）と、audio/ にまだ置かれていないファイルか
+const AUDIO_DIR = path.join(__dirname, '..', 'audio');
+const VOICE_FILES = (() => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'data', 'voice_files.js'), 'utf8');
+  return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+})();
+const VOICE_NAMES = new Set([...Object.values(VOICE_FILES.hold), ...Object.values(VOICE_FILES.placed), ...VOICE_FILES.enc, ...VOICE_FILES.complete]);
+const missingAudioUrl = (u) => {
+  const m = /\/audio\/([^/?#]+)$/.exec(u || '');
+  if (!m) return false;
+  const name = decodeURIComponent(m[1]);
+  return VOICE_NAMES.has(name) && !fs.existsSync(path.join(AUDIO_DIR, name));
+};
 // 環境変数 WORLD_E2E_URL に http(s) の URL（例: http://127.0.0.1:8000/world-puzzle/）を渡すと、
 // file:// の代わりにそこを開く（GitHub Pages と同じ HTTP 配信での確認用）。外部アクセスの判定はその URL の配下かどうかで行う。
 const url = process.env.WORLD_E2E_URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
@@ -42,25 +58,44 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 2, hasTouch: true });
-  // 音を出す API が使われたら記録する
+  // 音を出す API の使われ方を記録する（Web Audio・読み上げは回数、<audio> の再生は鳴らそうとしたファイルと時刻）。
+  // ユーザーが最初に触った時刻も記録し、音がそれより後にしか鳴らないことを確かめる
   await context.addInitScript(() => {
-    window.__soundCalls = 0;
-    const mark = () => { window.__soundCalls++; };
-    for (const k of ['AudioContext', 'webkitAudioContext', 'Audio']) {
+    window.__webAudio = 0;
+    window.__plays = [];
+    window.__firstInput = null;
+    for (const k of ['AudioContext', 'webkitAudioContext']) {
       const Orig = window[k];
-      if (Orig) window[k] = new Proxy(Orig, { construct(t, a) { mark(); return new t(...a); } });
+      if (Orig) window[k] = new Proxy(Orig, { construct(t, a) { window.__webAudio++; return new t(...a); } });
     }
-    if (window.speechSynthesis) window.speechSynthesis.speak = mark;
+    if (window.speechSynthesis) window.speechSynthesis.speak = () => { window.__webAudio++; };
+    for (const type of ['pointerdown', 'touchstart', 'mousedown', 'keydown']) {
+      window.addEventListener(type, () => { if (window.__firstInput == null) window.__firstInput = performance.now(); }, true);
+    }
     const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () { mark(); return play.apply(this, arguments); };
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.src || '';
+      window.__plays.push({ src: src.startsWith('data:') ? 'silent' : src, t: performance.now() });
+      return play.apply(this, arguments);
+    };
   });
 
   const page = await context.newPage();
   const consoleErrors = [];
   const outside = [];
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  const audioReqs = [];
+  let missingAudioErrors = 0;
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    // まだ audio/ に置かれていない音声（後日追加）の読み込み失敗だけは除く（BRIEF2: 無音で続行）
+    if (/Failed to load resource/.test(m.text()) && missingAudioUrl((m.location() || {}).url)) { missingAudioErrors++; return; }
+    consoleErrors.push(m.text());
+  });
   page.on('pageerror', (e) => consoleErrors.push(e.message));
-  page.on('request', (r) => { if (!r.url().startsWith(root) && !r.url().startsWith('data:')) outside.push(r.url()); });
+  page.on('request', (r) => {
+    if (r.url().includes('/audio/')) audioReqs.push(r.url());
+    if (!r.url().startsWith(root) && !r.url().startsWith('data:')) outside.push(r.url());
+  });
   const cdp = await context.newCDPSession(page);
 
   const api = (fn, arg) => page.evaluate(fn, arg);
@@ -157,7 +192,27 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
   const self = await api(() => { const r = WorldPuzzle.selfTest(); return { ok: r.ok, errors: r.errors, count: r.count, minTol: Math.min(...r.rows.map((x) => x.tolPxAtFit)) }; });
   check(self.ok && self.count === 40, `selfTest: 40か国のデータ・判定・全体表示での正解位置 OK（全体表示での最小許容 ${self.minTol}px）` + (self.ok ? '' : ' ' + self.errors.join('; ')));
   check((await api(() => document.body.innerText.trim())) === 'あ', '画面の文字は「あ」ボタンだけ（タイトル・カウンター・タイマーなし）');
-  check((await api(() => document.querySelectorAll('button').length)) === 1 && (await api(() => document.querySelectorAll('img,audio,video,input,iframe,select,a').length)) === 0, '固定UIは「あ」ボタン1つだけ（画像・音声・ほかのボタンなし）');
+  {
+    // 固定UI（BRIEF2 (a)）: 右上に「あ」と音声の2つだけ。音声はアイコンのみで既定 ON。同じ大きさで横に並び、重ならない
+    const ui = await api(() => {
+      const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+      const vb = document.getElementById('voice-toggle');
+      return {
+        ids: Array.from(document.querySelectorAll('button')).map((b) => b.id).join(),
+        others: document.querySelectorAll('img,audio,video,input,iframe,select,a').length,
+        voiceText: vb.innerText.trim(), voiceIcon: !!vb.querySelector('svg'), voicePressed: vb.getAttribute('aria-pressed'),
+        v: box('voice-toggle'), k: box('kana-toggle')
+      };
+    });
+    check(ui.ids === 'voice-toggle,kana-toggle' && ui.others === 0, `固定UIは音声と「あ」のボタン2つだけ（画像・音声要素・ほかのボタンなし）: ${ui.ids}`);
+    check(ui.voiceText === '' && ui.voiceIcon && ui.voicePressed === 'true' && (await api(() => WorldVoice.isEnabled())), '音声ボタンはアイコンのみ（文字なし）で、既定は ON');
+    const gap = ui.v.x - (ui.k.x + ui.k.w);
+    check(ui.v.x + ui.v.w <= L.W && ui.v.x > L.W - 70 && ui.v.y < 30 && ui.v.w <= 44 && ui.v.h <= 44 &&
+      Math.abs(ui.k.y - ui.v.y) < 0.5 && ui.k.w === ui.v.w && ui.k.h === ui.v.h && gap >= 8,
+      `右上に小さく、右端に音声・その左に「あ」（${ui.v.w}×${ui.v.h}px、間 ${gap}px で重ならない）`);
+    const early = await api(() => ({ plays: window.__plays.length, log: WorldVoice.debug.log().filter((e) => e.kind !== 'on').length, unlocked: WorldVoice.debug.state().unlocked }));
+    check(early.plays === 0 && early.log === 0 && !early.unlocked && audioReqs.length === 0, 'ページを開いただけでは音声を読み込まず、鳴らさない');
+  }
   const st0 = await status();
   check(JSON.stringify(st0.order) === JSON.stringify(Array.from({ length: 40 }, (_, i) => i + 1)), '出題順は order 1〜40 の固定順');
   const mags = await api(() => WorldPuzzle.debug.magnified());
@@ -436,8 +491,22 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
 
   console.log('\n[外部・音・エラー]');
   check(outside.length === 0, '外部リソースへのアクセスなし' + (outside.length ? ': ' + outside.join(', ') : ''));
-  check((await api(() => window.__soundCalls)) === 0, '音を出す API を使っていない');
-  check(consoleErrors.length === 0, 'コンソールエラーなし' + (consoleErrors.length ? ': ' + consoleErrors.join(' / ') : ''));
+  {
+    const snd = await api(() => ({ webAudio: window.__webAudio, plays: window.__plays, first: window.__firstInput, log: WorldVoice.debug.log() }));
+    const audioBase = root + 'audio/';
+    const bad = snd.plays.filter((p) => !(p.src === 'silent' || (p.src.startsWith(audioBase) && VOICE_NAMES.has(decodeURIComponent(p.src.slice(audioBase.length))))));
+    check(snd.webAudio === 0, 'Web Audio・読み上げは使わない');
+    check(snd.plays.length > 0 && bad.length === 0, `鳴らすのは audio/ の一覧にある MP3（と解錠用の無音）だけ（再生 ${snd.plays.length} 回）` + (bad.length ? ': ' + bad.map((p) => p.src).join(', ') : ''));
+    check(snd.first != null && snd.plays.length > 0 && snd.plays[0].t >= snd.first, '音はユーザーが最初に触った後にだけ鳴らす');
+    // 最後にはめた国（最後の回は右から並べるので order 37）だけは placed の代わりに完成の音
+    const holdIds = snd.log.filter((e) => e.kind === 'hold').map((e) => e.id);
+    const holds = new Set(holdIds), lastHeld = holdIds[holdIds.length - 1];
+    const placeds = new Set(snd.log.filter((e) => e.kind === 'placed').map((e) => e.id));
+    const comps = snd.log.filter((e) => e.kind === 'complete');
+    check(holds.size === 40 && Array.from({ length: 40 }, (_, i) => i + 1).every((o) => holds.has(o) && (o === lastHeld ? !placeds.has(o) : placeds.has(o))) && comps.length === 1,
+      `全40か国で持ったとき hold・はまったとき placed を鳴らそうとした（最後にはめた ${lastHeld} は placed の代わりに完成の音1回。場面ごとの詳細は tools/e2e-voice.cjs）`);
+  }
+  check(consoleErrors.length === 0, 'コンソールエラーなし' + (missingAudioErrors ? `（まだ audio/ に無い音声の読み込み失敗 ${missingAudioErrors} 件は除く）` : '') + (consoleErrors.length ? ': ' + consoleErrors.join(' / ') : ''));
 
   await browser.close();
   console.log(`\nスクリーンショット: ${outDir}`);
