@@ -51,6 +51,12 @@
 //     音声 OFF の間は鳴らさず、カチッの間に頼まれた音（placed など）は鳴り終わるまで待たせ（上限 0.4〜1秒）、OFF にしたら待っている音もやめる。
 //     game.js は はまったとき（finishPlace）の1か所で placed より先にカチッを頼み、戻りの動きと光を始める。光と戻りはピース全体（全ポリゴン pathAll）を
 //     拡大後の表示の形（view.s × mag）で #fx に描く。時間（吸い込まれる 0.1〜0.25秒・戻る 0.15〜0.4秒・光 0.4秒以下）と沈む大きさ（0.8〜1 倍）
+//   - やさしいモード（BRIEF8 世界版）: difficulty.js の easyParams がレベル1（BRIEF3 の L1 設定）そのまま（自動ズームは地域の範囲・光なし・トレイ8個・
+//     固定順・境界線は常時・アイコンは前半帯）に easy と吸着の倍率（2.5〜3倍）を足したもので、通常のレベルの値には混ざらない。
+//     geo.js の吸着の倍率: 省略時は今までと同じ範囲、倍率つきでちょうどその倍（拡大した国も拡大後の大きさが基準）。全40か国・各倍率・8方向で、
+//     通常の範囲の 2.5 倍ずれてもはまり、やさしいモードの範囲の外ではまらない（通常は 2.5 倍ずれるとはまらない）。
+//     game.js: ON/OFF の保存先がレベルと別・やさしいモードの回は完成してもレベルを上げない・回の始めの介助と出題順・離したときの判定と
+//     正解の光の距離が同じ snapTolerance・光は全ポリゴンを拡大後の形で、ドラッグ中だけ持っているピースより下に。level.js の長押しと「やさしい」・桃色
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -832,6 +838,73 @@ const snapInfo = { bytes: 0, sec: NaN, volume: NaN, timing: '' };
   ok(T.sink >= 0.8 && T.sink < 1 && T.sinkPx > 0, `はまる感触: 沈む大きさ SINK ${T.sink}（0.8〜1 未満）・SINK_PX ${T.sinkPx}（> 0）が想定外`);
 }
 
+// 13. やさしいモード（BRIEF8 世界版）
+const easyInfo = { snap: NaN, longMs: NaN };
+{
+  const fnBody13 = (text, name) => { const i = text.indexOf('function ' + name + '('); if (i < 0) return ''; const j = text.indexOf('\n  function ', i + 1); return text.slice(i, j < 0 ? undefined : j); };
+  // 13-1. difficulty.js: easyParams はレベル1（BRIEF3 の L1 設定そのまま）に easy・snap を足しただけ。出題順も固定順。通常のレベルの値には混ざらない
+  const E = typeof Lv.easyParams === 'function' ? Lv.easyParams() : null, P1 = Lv.params(1);
+  ok(E && Lv.EASY && Lv.EASY.base === 1, 'やさしいモード: difficulty.js に easyParams / EASY（base = レベル1）がない');
+  if (E) {
+    easyInfo.snap = E.snap;
+    ok(E.easy === true && E.snap >= 2.5 && E.snap <= 3, `やさしいモード: 吸着の倍率 snap が通常の 2.5〜3倍でない（${E.snap}）`);
+    ok(['level', 'zoom', 'glow', 'fixed', 'batch', 'bias', 'border', 'phase', 'icons'].every((k) => JSON.stringify(E[k]) === JSON.stringify(P1[k])),
+      'やさしいモード: 介助がレベル1（BRIEF3 の L1 設定）と違う');
+    ok(E.zoom === 0 && E.glow === null && E.batch === 8 && E.fixed === 40 && E.bias === 1 && E.border.mode === 'always' && E.icons.band === 'early' && E.icons.surroundFrom === 1,
+      'やさしいモード: 自動ズーム（地域の範囲）・ヒントの光なし・トレイ8個・固定順・境界線は常時・お助けアイコンは前半帯（毎回囲み）になっていない');
+    ok(JSON.stringify(Lv.makeOrder(Lv.EASY.base)) === JSON.stringify(Array.from({ length: 40 }, (_, i) => i + 1)), 'やさしいモード: 出題順が BRIEF.md の固定順（order 1〜40）でない');
+    ok(LVS.every((n) => !Lv.params(n).easy && Lv.params(n).snap === undefined), 'やさしいモード: 通常のレベル（1〜99）の値に easy / snap が混ざっている（レベルとは別のモードのはず）');
+  }
+  // 13-2. geo.js: 吸着の倍率 factor。省略時は今までと同じ範囲、factor 倍でちょうど factor 倍（最低サイズ化した国も拡大後の大きさ dispSize が基準のまま）。
+  //       iPad 横の全体表示〜最大拡大の各倍率・全40か国・8方向で、通常の範囲の 2.5 倍ずれてもはまり、やさしいモードの範囲の 1.05 倍ではまらない。
+  //       通常（倍率なし）では 2.5 倍ずれるとはまらない
+  if (E) {
+    let bad = 0, miss = 0;
+    for (const c of world.targets) {
+      for (const s of scales) {
+        const t1 = Geo.snapTolerance(c, s), tf = Geo.snapTolerance(c, s, E.snap);
+        if (Math.abs(tf - t1 * E.snap) > 1e-9 * Math.max(1, tf) || Geo.snapTolerance(c, s, undefined) !== t1) bad++;
+        for (let k = 0; k < 8; k++) {
+          const a = (2 * Math.PI * k) / 8, ux = Math.cos(a), uy = Math.sin(a), cx = c.center[0], cy = c.center[1];
+          if (!Geo.isSnap(c, cx + ux * t1 * 2.5, cy + uy * t1 * 2.5, s, E.snap)) miss++;
+          if (Geo.isSnap(c, cx + ux * tf * 1.05, cy + uy * tf * 1.05, s, E.snap)) miss++;
+          if (Geo.isSnap(c, cx + ux * t1 * 2.5, cy + uy * t1 * 2.5, s)) miss++;
+        }
+      }
+    }
+    ok(bad === 0, `やさしいモード: 吸着の範囲が通常のちょうど ${E.snap} 倍になっていない、または倍率を省いたときの範囲が変わっている（${bad} 件）`);
+    ok(miss === 0, `やさしいモード: 通常の範囲の 2.5 倍ずれてはまる／やさしいモードの範囲の外ではまらない／通常は 2.5 倍ずれるとはまらない、のどれかが崩れている（${miss} 件）`);
+    ok(world.targets.filter((c) => c.mag > 1).length >= 1 && world.targets.every((c) => Math.abs(c.dispSize - c.size * c.mag) < 1e-9),
+      'やさしいモード: 吸着の範囲の基準（dispSize）が最低サイズ化の拡大後の大きさになっていない');
+  }
+  // 13-3. game.js: 保存先が別・完成でレベルを上げない・介助と出題順・離したときの判定と光の距離が同じ snapTolerance・光は全ポリゴンを拡大後の形で
+  const g13 = readFileSync(here('js/game.js'), 'utf8');
+  ok(/var EASY_KEY = 'world-puzzle-easy';/.test(g13) && /var LEVEL_KEY = 'world-puzzle-level';/.test(g13), 'やさしいモード: ON/OFF の保存先（world-puzzle-easy）がレベルの保存先と別になっていない');
+  const fComplete = fnBody13(g13, 'complete');
+  ok(/if \(!game\.easyRound\) \{[\s\S]*saveLevel\(next\)/.test(fComplete) && (fComplete.match(/saveLevel\(/g) || []).length === 1,
+    'やさしいモード: やさしいモードの回でも、完成したときにレベルを上げて保存している');
+  ok(/function paramsNow\(\) \{ return easy \? Lv\.easyParams\(\) : Lv\.params\(lv\.round\); \}/.test(g13), 'やさしいモード: いまの介助（paramsNow）がやさしいモードのとき easyParams になっていない');
+  const fStart = fnBody13(g13, 'startRound');
+  ok(/lv\.P = paramsNow\(\)/.test(fStart) && /Lv\.makeOrder\(easy \? Lv\.EASY\.base : lv\.round\)/.test(fStart) && /game\.easyRound = easy/.test(fStart),
+    'やさしいモード: 回の始め（startRound）で、介助・出題順をやさしいモードにしていない');
+  ok(/Geo\.isSnap\(a\.country, w\[0\], w\[1\], view\.s, lv\.P \? lv\.P\.snap : 1\)/.test(fnBody13(g13, 'release')), 'やさしいモード: 離したときの判定（release）に吸着の倍率を渡していない');
+  ok(/Geo\.snapTolerance\(p, view\.s, lv\.P\.snap\)/.test(fnBody13(g13, 'targetGlowState')),
+    'やさしいモード: 正解の光の「はまる距離」が、離したときの判定と同じ snapTolerance（拡大後の大きさ・倍率つき）になっていない');
+  const fGlow = fnBody13(g13, 'drawTargetGlow'), fFx = fnBody13(g13, 'drawFx');
+  ok(/clipMap\(c\)/.test(fGlow) && /setShapeTransform\(c, p\)/.test(fGlow) && /\.fill\(p\.pathAll, 'evenodd'\)/.test(fGlow) && /\.stroke\(p\.pathAll\)/.test(fGlow),
+    'やさしいモード: 正解の光が、国の全ポリゴン（pathAll。分かれた部分も）を拡大後の表示の形で光らせていない');
+  ok(/active\.dragging && lv\.P && lv\.P\.easy/.test(fFx) && fFx.indexOf('drawTargetGlow(') >= 0 && fFx.indexOf('drawTargetGlow(') < fFx.indexOf('drawPiece('),
+    'やさしいモード: ドラッグ中だけ、持っているピースより下に正解の光を描く（drawFx）、になっていない');
+  // 13-4. level.js（Lv ボタンの長押し）と index.html（「やさしい」の表示・桃色。固定のボタンは 7. で3個のまま）
+  const lv13 = readFileSync(here('js/level.js'), 'utf8');
+  const longMs = /var LONG_MS = (\d+);/.exec(lv13);
+  easyInfo.longMs = longMs ? Number(longMs[1]) : NaN;
+  ok(longMs && Number(longMs[1]) >= 500 && Number(longMs[1]) <= 1500 && /Game\.setEasy\(!Game\.isEasy\(\)\)/.test(lv13) && /'やさしい'/.test(lv13),
+    'やさしいモード: Lv ボタンの長押し（0.5〜1.5秒）で切り替え、「やさしい」と出す、になっていない');
+  ok(/<button id="level-toggle"[^>]*>[^\n]*<span class="easy-label"><\/span><\/button>/.test(html) && /#level-toggle\.easy\s*\{[^}]*background:\s*#ff7aa2/.test(html),
+    'やさしいモード: Lv ボタンに「やさしい」の表示の場所がない、またはモード中のボタンが桃色にならない');
+}
+
 // 結果
 console.log(`geojson: ${feats.length} features, ${points} points / 対象 ${targets.length} か国 / 日本 ${japans.length}`);
 console.log(`iPad 横 1366×1024: 地図 ${L.W}×${L.mapH}、全体表示 ${fit.s.toFixed(3)} px/度`);
@@ -844,6 +917,7 @@ console.log(`音フック（BRIEF4）: hooks/ ${hookInfo.files} 本（${(hookInf
   `）・台帳 ${hookRows.length} 行（CC0 ${hookInfo.cc0} / CC-BY ${hookInfo.ccby}）・アプリ内のクレジット ${hookInfo.credits} 件`);
 console.log(`はまる感触（BRIEF7）: audio/${SNAP_FILE} ${snapInfo.bytes} バイト（約 ${isFinite(snapInfo.sec) ? snapInfo.sec.toFixed(2) : '?'} 秒）、` +
   `カチッの音量 ${snapInfo.volume}（声は 1）、${snapInfo.timing}`);
+console.log(`やさしいモード（BRIEF8）: 介助はレベル1と同じ、吸着は通常の ${easyInfo.snap} 倍、Lv ボタンの長押し ${easyInfo.longMs}ms で ON/OFF`);
 console.log('\n難易度（BRIEF3）');
 console.log('西半球の国: ' + hemiRows.filter((h) => h.hemi === 'west').map((h) => h.name).join('、'));
 console.log('自動ズームの倍率（全体表示に対する倍率。L1 地域 → L7 → L13 → L19 半球 → L25 ほぼ全世界）:');
