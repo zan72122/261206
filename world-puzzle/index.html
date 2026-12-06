@@ -48,6 +48,10 @@
   #fx {
     pointer-events: none;
   }
+  /* お助けアイコン（BRIEF5・BRIEF5R）: 地図の部分だけの層。地図の上・トレイと持っているピース（#fx）の下。触っても地図の操作を邪魔しない */
+  #hint {
+    pointer-events: none;
+  }
   /* 固定UIは右上の3つだけ（BRIEF2 (a)・BRIEF3）: 右端に音声 ON/OFF、その左に「あ」、さらに左にレベル（Lv）。都道府県版と同じ並び。
      どれも高さ 40px で、間を 12px あけて重ならない・押し間違えにくいようにする */
   /* 音声 ON/OFF（BRIEF2 仕様5）: スピーカーのアイコンだけの小さな丸ボタン（大人向け）。既定は ON、OFF はスピーカーに × */
@@ -405,6 +409,7 @@
 <body>
 <div id="stage" aria-hidden="true">
   <canvas id="map"></canvas>
+  <canvas id="hint"></canvas>
   <canvas id="tray"></canvas>
   <div id="kana-band" hidden><span class="kana-text"></span></div>
   <canvas id="fx"></canvas>
@@ -421,6 +426,7 @@
 <script src="data/hook_credits.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/difficulty.js"></script>
+<script src="js/hints.js"></script>
 <script src="js/kana.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/game.js"></script>
