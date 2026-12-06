@@ -15,7 +15,8 @@
  * レベルは localStorage に保存し、40か国はめたら（完成）1つ上げる（99 は 99 のまま）。
  *
  * 音声（BRIEF2。BRIEF.md の「音なし」を上書き）は voice.js（WorldVoice）が鳴らす。ここからは場面を知らせるだけ:
- *   ドラッグを始めたとき（startDrag）… その国の hold / はまったとき（finishPlace）… その国の placed /
+ *   ドラッグを始めたとき（startDrag）… その国の hold / はまったとき（finishPlace）… カチッ（BRIEF7）→ その国の placed
+ *   （placed はカチッが鳴り終わってから。最後の国もカチッは鳴らす） /
  *   地図の違う場所で離したとき（release）… 励まし（トレイの上に戻しただけ・中断のときは鳴らさない） /
  *   完成（紙吹雪が出るのと同時、stepConfetti）… 完成の音。最後の国は placed の代わりに完成の音
  *   （placed を鳴らしても 0.3秒後の完成の音で打ち切られるため） /
@@ -35,6 +36,17 @@
  *   提示中のピースがはまったら打ち切って次へ、トレイを配り直したら左端から数え直す。どこに・どの順に出すかは hints.js
  *   （WorldHints）。正解の国・日本（土台）には出さない。音声の ON/OFF とは無関係。固定UIは増やさない。
  *
+ * はまる感触（BRIEF7 世界版。都道府県版 pref-puzzle の BRIEF7 と同じ流れ。全レベル共通）:
+ *   離すと正解位置へだんだん速く吸い込まれ（SNAP_MS）、ピース全体が少し小さく沈みながら、浮いていた影が消える。
+ *   はまった瞬間（finishPlace）に、カチッ（voice.js。placed の声はカチッが鳴り終わってから）・一瞬の光（FLASH_MS: 国全体がぱっと
+ *   白く光り、ふちの光が外へ広がって消える）・沈んだピースが元の大きさへ戻る動き（SETTLE_MS）を同じフレームで始める。
+ *   ひらがな・placed・お助けアイコンの打ち切り・自動ズームの戻りなど、ほかのはまったときの動作は今まで通り同じ瞬間に動く。
+ *   世界版の差分: 複数ポリゴンの国は、全ポリゴンが1つのピースとして同じ割合・同じ時刻で沈んで戻り、光も全ポリゴンに同時に出す。
+ *   最低サイズ化で拡大した国は、拡大後の表示の形のまま（地図の型と同じ mag）。沈む大きさは SINK（0.9 倍）までで、大きい国は
+ *   輪郭が SINK_PX より内側へ動かない程度にとどめる（ロシアを 0.9 倍にすると、ふちが数十px も動くため）。地図の反対の端に
+ *   分かれた部分（チュクチ等）は、本体と同じ割合で、その部分の中心を基準に沈む（本体の中心を基準にすると、地図の端から端まで
+ *   離れている分だけ大きくずれて見えるため）。音声 OFF の間はカチッだけ鳴らない（動きと光はそのまま）。
+ *
  * 描画は Canvas 4層:
  *   #map  … 地図（土台はグレー、日本と、はまった国は緑）。画面より一回り大きく描いておき、
  *            パン・ピンチ中は描き直さずに CSS transform（GPU合成）で動かす。
@@ -43,7 +55,7 @@
  *            変わったときに描き直す。SVG のアイコンは file:// で開くと Canvas を「汚染」する（画素を読めなくなる）ので、
  *            #map・#fx（検証で画素を読む）とは別のキャンバスに描く
  *   #tray … 下部トレイ（レベルに応じて8〜4か国ずつ横並び）。配り直し・出し入れのときだけ描き直す
- *   #fx   … 持っているピース、はまった瞬間の光、ヒントの光、紙吹雪。前回描いた範囲だけ消して描く
+ *   #fx   … 持っているピース、はまった直後の沈んで戻るピースと一瞬の光（BRIEF7）、ヒントの光、紙吹雪。前回描いた範囲だけ消して描く
  * 形状・最低サイズ化・吸着判定は geo.js（WorldGeo）、国名のひらがな帯は kana.js（WorldKana）。
  *
  * 地図の重ね順（最低サイズ化で拡大した国が隣国に重なるため）:
@@ -111,7 +123,16 @@
   var TOUCH_LIFT = 28;       // 指で持つときはピースを少し上に浮かせ、指で隠れないようにする[px]
   var TAP_SLOP = { mouse: 5, other: 10 }; // 触った所からこれ以上動いたらドラッグ、動かさずに離したらタップ（BRIEF4。都道府県版と同じ）[px]
   var TRAY_POP = 1.06;       // トレイで持ち上げたときに少しふくらませる
-  var LIFT_MS = 140, SNAP_MS = 170, RETURN_MS = 280, FLASH_MS = 450;
+  var HELD_LIFT = 6;         // 持っているピースの影のずれ[px]（浮いて見える）
+  var LIFT_MS = 140, SNAP_MS = 170, RETURN_MS = 280;
+  // はまる感触（BRIEF7）: 離すと正解位置へ吸い込まれ（SNAP_MS、だんだん速く・少し小さく沈みながら影が消える）、
+  // はまった瞬間にカチッ（voice.js）と光（FLASH_MS）。沈んだピースは SETTLE_MS で元の大きさへ戻り、地図の国に溶け込む
+  var SINK = 0.9;            // 吸い込まれて沈んだときの大きさの下限（正解の大きさに対する比。小さい国はここまで沈む）
+  var SINK_PX = 12;          // 沈むときに輪郭が内側へ動く上限[px]（大きい国はこれで沈む比が決まる。sinkOf）
+  var SETTLE_MS = 260;       // 沈んだピースが元の大きさへ戻る時間
+  var FLASH_MS = 380;        // 一瞬の光（国全体が白く光り、ふちの光が少し外へ広がって消える）
+  var FLASH_FILL = 0.85, FLASH_RING = 0.9, FLASH_RING_PX = [3, 12]; // 光の強さ（はまった瞬間）とふちの光の太さ[px]
+  var RECESS_ALPHA = 0.3, SINK_DARK = 0.18; // 沈んだところの暗さ（正解の国のくぼみ／ピース）
   var POP_MS = 340, POP_STAGGER = 70, DEAL_DELAY = 260;
   var ZOOM_MIN = 1, ZOOM_MAX = 10; // 全体表示の倍率に対する比
   var OVERSCAN = 0.18;       // 地図を画面外にも描いておく幅（画面の長辺に対する比）
@@ -149,7 +170,11 @@
   var bordersReady = false;
   var active = null;     // 持っている／動いているピース
   var viewAnim = null;   // 表示の動き（自動ズームで寄る・戻る、完成時に全体表示へ戻す）
-  var flashes = [];
+  var flashes = [];      // はまった瞬間の光（BRIEF7）
+  var settles = [];      // はまった直後、沈んだところから元の大きさへ戻っているピース（BRIEF7）
+  var snapCount = 0;     // 検証用: この回で、はまる感触（戻り・光）を出した回数
+  var snapTrace = null;  // 検証用: 最後にはまったピースの、離してから光が消えるまでの記録（描いたフレームごと。debug.snapTrace で読む）
+  var snapProbe = null;  // 検証用: 戻り・光を描いた直後に #fx の画素を読む点と横1列（debug.traceSnap で指定。ふだんは null で読まない）
   var confetti = null;
   var confettiCount = 0; // 検証用: 紙吹雪を出した回数
   var confettiAt = 0;    // 検証用: 紙吹雪が出はじめた時刻（完成の音を頼んだ時刻）
@@ -187,6 +212,7 @@
   function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function easeOutBack(t) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
   function smoothstep(t) { return t * t * (3 - 2 * t); }
+  function easeSuck(t) { return 0.3 * t + 0.7 * t * t; } // だんだん速く（吸い込まれる。BRIEF7）
   function now() { return performance.now(); }
   function toScreen(x, y) { return [x * view.s + view.tx, y * view.s + view.ty]; }
   function toWorld(sx, sy) { return [(sx - view.tx) / view.s, (sy - view.ty) / view.s]; }
@@ -442,30 +468,49 @@
     a.tap = tap;
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
+    a.k = 0;
+    a.sink = ok ? sinkOf(a.country) : 1; // はまるときに沈む大きさの比（BRIEF7）
     a.start = pose;
     a.pose = pose;
     a.dropped = { x: pose.x, y: pose.y };
+    if (ok) beginSnapTrace(a, t, pose);
     dirty.fx = true;
     schedule();
     return ok;
+  }
+
+  // はまるときに沈む大きさの比（BRIEF7）。小さい国は SINK まで、大きい国は輪郭が SINK_PX より内側へ動かない程度に
+  // （中心から主要部のいちばん遠い角までの画面上の長さ r で決める）
+  function sinkOf(p) {
+    var r = (p.sinkR || 0) * view.s * p.mag;
+    return r > 0 ? Math.max(SINK, 1 - SINK_PX / r) : SINK;
   }
 
   function updateActive(t) {
     var a = active;
     if (a.phase === 'held') return true; // 近さ・持ち上げの表示は heldPose で毎フレーム計算する
     var dur = a.phase === 'snap' ? SNAP_MS : RETURN_MS;
-    var k = clamp((t - a.t0) / dur, 0, 1), e = easeOutCubic(k), tx, ty, ts, tw;
+    var k = clamp((t - a.t0) / dur, 0, 1), e, tx, ty, ts, tw, sink = 1, lift;
     if (a.phase === 'snap') {
+      // 正解位置へ吸い込まれる（BRIEF7）: だんだん速く、ピース全体が少し小さく沈み（a.sink まで）、浮いていた影が消えていく
       var sc = toScreen(a.country.center[0], a.country.center[1]);
+      e = easeSuck(k);
       tx = sc[0]; ty = sc[1]; ts = view.s * a.country.mag; tw = 1;
+      sink = lerp(1, a.sink, e);
+      lift = HELD_LIFT * (1 - k);
     } else {
+      e = easeOutCubic(k);
       tx = a.it.cx; ty = a.it.cy; ts = a.it.ts; tw = 0;
+      lift = 4;
     }
+    a.k = k;
     a.pose = {
       x: lerp(a.start.x, tx, e),
       y: lerp(a.start.y, ty, e),
       s: a.start.s * Math.pow(ts / a.start.s, e),
-      wrap: lerp(a.start.wrap, tw, e)
+      wrap: lerp(a.start.wrap, tw, e),
+      sink: sink,
+      lift: lift
     };
     if (k >= 1) {
       active = null;
@@ -482,12 +527,19 @@
     a.it.state = 'placed';
     game.placed++;
     mapForce = true;
-    hintPlaced(a.country.order, t); // 提示中のピースなら打ち切って次へ（BRIEF5R 仕様6）
+    // はまった瞬間（BRIEF7）: 沈んだピースが元の大きさへ戻る動きと、一瞬の光（どちらもピース全体＝全ポリゴン）、カチッを同じフレームで始める。
+    // カチッは音声 OFF の間は鳴らない（voice.js）。地図の国はこのフレームで、はまった色に描き直す
+    settles.push({ country: a.country, t0: t, sink: a.sink || sinkOf(a.country) });
     flashes.push({ country: a.country, t0: t });
+    snapCount++;
+    voice('snap');
+    traceSnapPlaced(a, t);
+    hintPlaced(a.country.order, t); // 提示中のピースなら打ち切って次へ（BRIEF5R 仕様6）
     kana('show', a.country.kana);
     dirty.map = dirty.tray = dirty.fx = true;
     var batchDone = game.batch.every(function (i) { return i.state === 'placed'; });
-    // 最後の国は placed ではなく、紙吹雪と同時に完成の音（stepConfetti）
+    // 最後の国は placed ではなく、紙吹雪と同時に完成の音（stepConfetti）。placed はカチッが鳴り終わってから鳴る。
+    // 完成の音は 0.3秒後の紙吹雪と同時に頼み、カチッ（約0.37秒）がまだ鳴っていれば鳴り終わるのを待つ（voice.js）
     if (!(batchDone && game.next >= game.order.length)) voice('placed', a.country.order);
     if (batchDone) {
       if (game.next < game.order.length) game.dealAt = t + DEAL_DELAY;
@@ -927,6 +979,9 @@
     viewAnim = null;
     confetti = null;
     flashes.length = 0;
+    settles.length = 0;
+    snapCount = 0;
+    snapTrace = null;
     pointers.clear();
     gesture = null;
     hint = hintOld = auto = null; // お助けアイコン: 巡の数も数え直す（配ったときに左端から始まる）
@@ -1210,28 +1265,41 @@
   // ---------- pieces / tray / fx ----------
   // ピースを、中心（面積最大ポリゴンの重心）が画面 (x, y) に来るよう倍率 k で描く。oy はキャンバスの上端位置。
   // wrap: 地図の反対の端に分かれたポリゴンの濃さ（0 なら描かない）。描いた範囲を返す。
-  function drawPiece(c, p, x, y, k, shadowPx, oy, wrap) {
-    var d = L.dpr, ox = x - p.center[0] * k, oyy = y - (oy || 0) - p.center[1] * k;
-    var paths = [p.pathCore];
-    if (wrap > 0.01 && p.pathWrap) paths.push(p.pathWrap);
-    paths.forEach(function (path, i) {
-      c.globalAlpha = i === 0 ? 1 : wrap;
+  // o（はまる感触 BRIEF7。省略可）: { sink: 沈んだ大きさの比（1 = そのまま）, alpha: 全体の濃さ, dark: 上から暗くする強さ }。
+  //   沈むときは、主要部は中心を基準に、地図の反対の端に分かれた部分はその部分の中心（wrapCenter）を基準に、同じ比で小さくする。
+  //   どちらの基準点も沈む前の倍率 k での位置のまま（ピース全体が1つとして、その場で沈む）。o が無ければ今まで通りの描き方
+  function drawPiece(c, p, x, y, k, shadowPx, oy, wrap, o) {
+    var d = L.dpr, top = oy || 0, sh = shadowPx || 0, m = 2, box = null;
+    var sink = o && o.sink != null ? o.sink : 1, alpha = o && o.alpha != null ? o.alpha : 1, dark = (o && o.dark) || 0;
+    var ks = k * sink;
+    var groups = [{ path: p.pathCore, a: 1, pv: p.center, b: p.coreBox }];
+    if (wrap > 0.01 && p.pathWrap) groups.push({ path: p.pathWrap, a: wrap, pv: p.wrapCenter || p.center, b: p.wrapBox || p.box });
+    groups.forEach(function (g) {
+      // 基準点 pv の画面位置は沈む前の倍率 k で決め、そこを中心に倍率 ks で描く（ks = k なら主要部と同じ原点）
+      var ox = x + (g.pv[0] - p.center[0]) * k - g.pv[0] * ks;
+      var oyy = y - top + (g.pv[1] - p.center[1]) * k - g.pv[1] * ks;
+      c.globalAlpha = g.a * alpha;
       if (shadowPx) {
-        c.setTransform(d * k, 0, 0, d * k, d * (ox + shadowPx * 0.6), d * (oyy + shadowPx));
+        c.setTransform(d * ks, 0, 0, d * ks, d * (ox + shadowPx * 0.6), d * (oyy + shadowPx));
         c.fillStyle = COLORS.shadow;
-        c.fill(path, 'evenodd');
+        c.fill(g.path, 'evenodd');
       }
-      c.setTransform(d * k, 0, 0, d * k, d * ox, d * oyy);
+      c.setTransform(d * ks, 0, 0, d * ks, d * ox, d * oyy);
       c.fillStyle = COLORS.piece;
-      c.fill(path, 'evenodd');
+      c.fill(g.path, 'evenodd');
       c.lineJoin = 'round';
-      c.lineWidth = 1 / k;
+      c.lineWidth = 1 / ks;
       c.strokeStyle = COLORS.pieceEdge;
-      c.stroke(path);
+      c.stroke(g.path);
+      if (dark > 0) {
+        c.globalAlpha = g.a * alpha * dark;
+        c.fillStyle = '#000000';
+        c.fill(g.path, 'evenodd');
+      }
+      box = unite(box, [ox + g.b[0] * ks - m, oyy + g.b[1] * ks - m + top, ox + g.b[2] * ks + sh + m, oyy + g.b[3] * ks + sh + m + top]);
     });
     c.globalAlpha = 1;
-    var b = paths.length > 1 ? p.box : p.coreBox, m = 2, sh = shadowPx || 0;
-    return [ox + b[0] * k - m, oyy + b[1] * k - m + (oy || 0), ox + b[2] * k + sh + m, oyy + b[3] * k + sh + m + (oy || 0)];
+    return box;
   }
 
   function coreScreenBox(p, x, y, k) {
@@ -1284,33 +1352,144 @@
         }
       }
     }
+    // はまった直後（BRIEF7）: 沈んだピースが元の大きさへ戻る → その上に一瞬の光。
+    // どちらもピース全体（全ポリゴン）を、最低サイズ化した国は拡大後の表示の形のまま、いまの表示（自動ズームから戻る途中も）に合わせて描く
+    for (var j = settles.length - 1; j >= 0; j--) {
+      var S = settles[j], ks = (t - S.t0) / SETTLE_MS;
+      if (ks >= 1) { settles.splice(j, 1); continue; }
+      drawn = unite(drawn, drawSettle(c, S, clamp(ks, 0, 1)));
+    }
     for (var i = flashes.length - 1; i >= 0; i--) {
       var f = flashes[i], k = (t - f.t0) / FLASH_MS;
       if (k >= 1) { flashes.splice(i, 1); continue; }
-      var p = f.country, ks = view.s * p.mag;
-      c.save();
-      c.setTransform(d, 0, 0, d, 0, 0);
-      c.beginPath();
-      c.rect(0, 0, L.W, L.mapH);
-      c.clip();
-      c.setTransform(d * ks, 0, 0, d * ks, d * (view.tx + p.center[0] * (view.s - ks)), d * (view.ty + p.center[1] * (view.s - ks)));
-      c.globalAlpha = 0.65 * (1 - k) * (1 - k);
-      c.fillStyle = '#ffffff';
-      c.fill(p.pathAll, 'evenodd');
-      c.restore();
-      var b = Geo.dispBox(p, true), sc0 = toScreen(b[0], b[1]), sc1 = toScreen(b[2], b[3]);
-      drawn = unite(drawn, [Math.max(0, sc0[0] - 2), Math.max(0, sc0[1] - 2), Math.min(L.W, sc1[0] + 2), Math.min(L.mapH, sc1[1] + 2)]);
+      drawn = unite(drawn, drawFlash(c, f.country, clamp(k, 0, 1)));
     }
+    traceSnapFrame(t); // 検証用の記録（ふだんは画素を読まない）
     var dodgeBox = null;
     if (active) {
       var pose = active.phase === 'held' ? heldPose(t) : active.pose;
-      var lifted = active.phase === 'held' ? 6 : active.phase === 'return' ? 4 : 0;
-      drawn = unite(drawn, drawPiece(c, active.country, pose.x, pose.y, pose.s, lifted, 0, pose.wrap));
+      // 影: 持っている間は浮いた影、吸い込まれる間は影が消えていく（pose.lift）、トレイへ戻る間は少し浮いた影
+      var lifted = active.phase === 'held' ? HELD_LIFT : pose.lift != null ? pose.lift : active.phase === 'return' ? 4 : 0;
+      drawn = unite(drawn, drawPiece(c, active.country, pose.x, pose.y, pose.s, lifted, 0, pose.wrap, pose.sink != null && pose.sink !== 1 ? { sink: pose.sink } : null));
       if (active.phase === 'held') dodgeBox = coreScreenBox(active.country, pose.x, pose.y, pose.s);
     }
     kana('dodge', dodgeBox);
     if (confetti) { drawConfetti(c, t); drawn = [0, 0, L.W, L.H]; }
     fxPrev = drawn;
+  }
+
+  // ---------- はまる感触（BRIEF7）の戻りと光 ----------
+  // #fx に地図の範囲だけ描けるようにする（save/restore で囲んで使う）
+  function clipMap(c) {
+    c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+    c.beginPath();
+    c.rect(0, 0, L.W, L.mapH);
+    c.clip();
+  }
+
+  // 国 p の表示上の形（最低サイズ化した国は中心を基準に mag 倍。地図の型と同じ）を、いまの表示で描く変換
+  function setShapeTransform(c, p) {
+    var d = L.dpr, ks = view.s * p.mag;
+    c.setTransform(d * ks, 0, 0, d * ks, d * (view.tx + p.center[0] * (view.s - ks)), d * (view.ty + p.center[1] * (view.s - ks)));
+  }
+
+  // 国 p の表示上の形（全ポリゴン）の画面上の範囲（pad[px] だけ広げ、地図の範囲に収める）
+  function shapeScreenBox(p, pad) {
+    var b = Geo.dispBox(p, true), sc0 = toScreen(b[0], b[1]), sc1 = toScreen(b[2], b[3]);
+    return [Math.max(0, sc0[0] - pad), Math.max(0, sc0[1] - pad), Math.min(L.W, sc1[0] + pad), Math.min(L.mapH, sc1[1] + pad)];
+  }
+
+  // 沈んだピースが元の大きさへ戻る（k: 0 → 1）。はまった国（表示上の形・全ポリゴン）はくぼみのように暗く、ピース全体は
+  // 沈んだ大きさ（S.sink）の暗い所から、ほんの少しふくらんで元の大きさに戻って明るくなり、最後は薄れて地図の国（はまった色）に溶け込む
+  function settleScale(k, sink) { return sink + (1 - sink) * easeOutBack(k); }
+  function drawSettle(c, S, k) {
+    var p = S.country, e = easeOutCubic(k);
+    c.save();
+    clipMap(c);
+    setShapeTransform(c, p);
+    c.globalAlpha = RECESS_ALPHA * (1 - e);
+    c.fillStyle = '#000000';
+    c.fill(p.pathAll, 'evenodd');
+    var sc = toScreen(p.center[0], p.center[1]);
+    var fade = k < 0.7 ? 1 : (1 - k) / 0.3;
+    var pb = drawPiece(c, p, sc[0], sc[1], view.s * p.mag, 0, 0, 1, { sink: settleScale(k, S.sink), alpha: fade, dark: SINK_DARK * (1 - e) });
+    c.restore();
+    return unite(shapeScreenBox(p, 3), pb);
+  }
+
+  // 一瞬の光（k: 0 → 1）。国全体（表示上の形・全ポリゴンを同時に）がぱっと白く光り、ふちの光が少し外へ広がりながら消える
+  function flashAlpha(k) { return FLASH_FILL * Math.pow(1 - k, 3); }
+  function flashRing(k) { return lerp(FLASH_RING_PX[0], FLASH_RING_PX[1], easeOutCubic(k)); }
+  function drawFlash(c, p, k) {
+    var ringPx = flashRing(k);
+    c.save();
+    clipMap(c);
+    setShapeTransform(c, p);
+    c.fillStyle = '#ffffff';
+    c.strokeStyle = '#ffffff';
+    c.globalAlpha = flashAlpha(k);
+    c.fill(p.pathAll, 'evenodd');
+    c.globalAlpha = FLASH_RING * (1 - k) * (1 - k);
+    c.lineJoin = 'round';
+    c.lineWidth = ringPx / (view.s * p.mag);
+    c.stroke(p.pathAll);
+    c.restore();
+    return shapeScreenBox(p, ringPx / 2 + 3);
+  }
+
+  // ---------- 検証用: はまる感触の記録（BRIEF7。遊びには使わない。debug.snapTrace で読む） ----------
+  // 離した（はまると決まった）とき: 記録を始める
+  function beginSnapTrace(a, t, pose) {
+    var c = a.country, sc = toScreen(c.center[0], c.center[1]);
+    snapTrace = {
+      order: c.order, iso: c.iso, mag: c.mag, sink: a.sink, mapS: view.s * c.mag, wrapped: c.parts.length - c.core.length,
+      released: { t: t, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap },
+      target: { x: sc[0], y: sc[1] },
+      placed: null, drawnAt: 0, ended: 0, frames: []
+    };
+  }
+
+  // はまったフレームの時刻と正解位置
+  function traceSnapPlaced(a, t) {
+    var T = snapTrace;
+    if (!T || T.order !== a.country.order || T.placed) return;
+    var sc = toScreen(a.country.center[0], a.country.center[1]);
+    T.placed = { t: t, x: sc[0], y: sc[1], s: view.s * a.country.mag, viewS: view.s };
+  }
+
+  // 描いたフレームごとに、記録しているピースの 吸い込まれる途中の姿勢・戻りの大きさ・光の強さ と、指定があれば #fx の画素を残す。
+  // drawFx で戻りと光を描いた直後（持っているピース・紙吹雪を描く前）に呼ぶ
+  function traceSnapFrame(t) {
+    var T = snapTrace;
+    if (!T || T.ended || T.frames.length >= 240) return;
+    var o = T.order, S = null, F = null, i;
+    var A = active && active.phase === 'snap' && active.country.order === o ? active : null;
+    for (i = 0; i < settles.length; i++) if (settles[i].country.order === o) S = settles[i];
+    for (i = 0; i < flashes.length; i++) if (flashes[i].country.order === o) F = flashes[i];
+    if (!A && !S && !F) { if (T.placed) T.ended = t; return; }
+    var fr = { t: t, view: { s: view.s, tx: view.tx, ty: view.ty } };
+    if (A && A.pose) fr.active = { k: A.k, x: A.pose.x, y: A.pose.y, s: A.pose.s, sink: A.pose.sink, lift: A.pose.lift, wrap: A.pose.wrap };
+    if (S) { var k1 = clamp((t - S.t0) / SETTLE_MS, 0, 1); fr.settle = { t0: S.t0, k: k1, scale: settleScale(k1, S.sink) }; }
+    if (F) { var k2 = clamp((t - F.t0) / FLASH_MS, 0, 1); fr.flash = { t0: F.t0, k: k2, alpha: flashAlpha(k2), ring: flashRing(k2) }; }
+    if ((S || F) && snapProbe) fr.px = readProbe(snapProbe);
+    T.frames.push(fr);
+    if ((S || F) && !T.drawnAt) T.drawnAt = now();
+  }
+
+  // #fx の画素を読む。points: [[x, y], …] → [[r, g, b, a], …]、rows: [{ x0, x1, y }, …] → 横 1px ごとの [[r, g, b, a], …]
+  function readProbe(P) {
+    var d = L.dpr, out = { points: [], rows: [] };
+    P.points.forEach(function (q) {
+      var a = fctx.getImageData(Math.round(q[0] * d), Math.round(q[1] * d), 1, 1).data;
+      out.points.push([a[0], a[1], a[2], a[3]]);
+    });
+    P.rows.forEach(function (r) {
+      var x0 = Math.round(r.x0), n = Math.max(1, Math.round(r.x1) - x0), w = Math.max(1, Math.round(n * d)), row = [];
+      var img = fctx.getImageData(Math.round(x0 * d), Math.round(r.y * d), w, 1).data;
+      for (var i = 0; i < n; i++) { var j = Math.min(Math.round(i * d), w - 1) * 4; row.push([img[j], img[j + 1], img[j + 2], img[j + 3]]); }
+      out.rows.push(row);
+    });
+    return out;
   }
 
   function schedule() {
@@ -1330,7 +1509,7 @@
       // 持っている間は、持ち上げ（LIFT_MS）が終わったら指が動いたときだけ描く
       if (anim && (!active || active.phase !== 'held' || t - active.t0 < LIFT_MS)) more = true;
     }
-    if (flashes.length || glow) { dirty.fx = true; more = true; }
+    if (flashes.length || settles.length || glow) { dirty.fx = true; more = true; }
     if (confetti) { stepConfetti(t); dirty.fx = true; more = true; }
     stepHints(t);
     drawHintLayer(t); // お助けアイコン（地図と一緒に動くので、表示が変わったフレームでも描き直す）
@@ -1464,6 +1643,12 @@
       p.pathAll = toPath(p.parts);
       p.pathCore = toPath(p.core);
       p.pathWrap = toPath(p.parts.filter(function (x) { return p.core.indexOf(x) < 0; }));
+      // はまる感触（BRIEF7）: 地図の反対の端に分かれた部分の範囲とその中心（沈むときの基準点）、中心から主要部のいちばん遠い角までの長さ
+      var wb = null, cb = p.coreBox, cx = p.center[0], cy = p.center[1];
+      p.parts.forEach(function (x) { if (p.core.indexOf(x) < 0) wb = unite(wb, x.box); });
+      p.wrapBox = wb;
+      p.wrapCenter = wb ? [(wb[0] + wb[2]) / 2, (wb[1] + wb[3]) / 2] : null;
+      p.sinkR = Math.max(Math.hypot(cb[0] - cx, cb[1] - cy), Math.hypot(cb[2] - cx, cb[1] - cy), Math.hypot(cb[0] - cx, cb[3] - cy), Math.hypot(cb[2] - cx, cb[3] - cy));
       p.placed = p.isJapan && JAPAN_PRESET;
     });
     layout();
@@ -1559,6 +1744,24 @@
       mag: p.mag,
       placed: !!p.placed
     };
+  }
+
+  // ポリゴン part の内側の確かな1点（投影座標・拡大前）: いくつかの高さの横線と外周の交わりのうち、いちばん幅の広い区間の中点。
+  // { x, y, w（その区間の幅） }、見つからなければ null
+  function innerPoint(part) {
+    var r = part.rings[0], n = r.length / 2, best = null;
+    [0.5, 0.4, 0.6, 0.3, 0.7, 0.45, 0.55].forEach(function (f) {
+      var y = part.box[1] + (part.box[3] - part.box[1]) * f, xs = [];
+      for (var i = 0, j = n - 1; i < n; j = i++) {
+        var y0 = r[2 * j + 1], y1 = r[2 * i + 1];
+        if ((y0 <= y) !== (y1 <= y)) xs.push(r[2 * j] + ((y - y0) / (y1 - y0)) * (r[2 * i] - r[2 * j]));
+      }
+      xs.sort(function (a, b) { return a - b; });
+      for (var k = 0; k + 1 < xs.length; k += 2) {
+        if (!best || xs[k + 1] - xs[k] > best.w) best = { w: xs[k + 1] - xs[k], x: (xs[k] + xs[k + 1]) / 2, y: y };
+      }
+    });
+    return best;
   }
 
   window.WorldPuzzle = {
@@ -1676,7 +1879,9 @@
       held: function () {
         if (!active) return null;
         var pose = active.phase === 'held' ? heldPose(now()) : active.pose;
-        return { order: active.country.order, phase: active.phase, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap, trayS: active.it.ts, mapS: view.s * active.country.mag, approach: active.phase === 'held' ? approachOf(active) : null, dragging: !!active.dragging, tap: !!active.tap };
+        return { order: active.country.order, phase: active.phase, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap, trayS: active.it.ts, mapS: view.s * active.country.mag, approach: active.phase === 'held' ? approachOf(active) : null, dragging: !!active.dragging, tap: !!active.tap,
+          // はまる感触（BRIEF7）: 吸い込まれる／戻る途中の進み k、沈んだ大きさの比 sink、影のずれ lift[px]
+          k: active.k || 0, sink: pose.sink != null ? pose.sink : 1, lift: active.phase === 'held' ? HELD_LIFT : pose.lift };
       },
       tapSlop: TAP_SLOP,
       // 国（iso）の内部の確かな1点の画面位置（最低サイズ化した国は拡大後）。wrapped なら反対の端のポリゴンのうち最大のもの
@@ -1685,21 +1890,48 @@
         var list = wrapped ? c.parts.filter(function (x) { return c.core.indexOf(x) < 0; }) : c.parts;
         var part = list.reduce(function (m, x) { return !m || x.area > m.area ? x : m; }, null);
         if (!part) return null;
-        var r = part.rings[0], n = r.length / 2, best = null;
-        [0.5, 0.4, 0.6, 0.3, 0.7, 0.45, 0.55].forEach(function (f) {
-          var y = part.box[1] + (part.box[3] - part.box[1]) * f, xs = [];
-          for (var i = 0, j = n - 1; i < n; j = i++) {
-            var y0 = r[2 * j + 1], y1 = r[2 * i + 1];
-            if ((y0 <= y) !== (y1 <= y)) xs.push(r[2 * j] + ((y - y0) / (y1 - y0)) * (r[2 * i] - r[2 * j]));
-          }
-          xs.sort(function (a, b) { return a - b; });
-          for (var k = 0; k + 1 < xs.length; k += 2) {
-            if (!best || xs[k + 1] - xs[k] > best.w) best = { w: xs[k + 1] - xs[k], x: (xs[k] + xs[k + 1]) / 2, y: y };
-          }
-        });
+        var best = innerPoint(part);
+        if (!best) return null;
         var m = c.mag, px = c.center[0] + (best.x - c.center[0]) * m, py = c.center[1] + (best.y - c.center[1]) * m;
         var sc = toScreen(px, py);
         return { x: sc[0], y: sc[1], wPx: best.w * m * view.s };
+      },
+      // 国 order の各ポリゴンの内側の1点（画面の位置。最低サイズ化した国は拡大後。BRIEF7 の「全ポリゴンが光る」の確認用）。
+      // wrapped = 地図の反対の端に分かれた部分、wPx = その点を通る横の区間の幅[px]、inMap = 地図の部分に見えている
+      partPoints: function (order) {
+        var c = world.byOrder[order];
+        if (!c) return [];
+        return c.parts.map(function (part, i) {
+          var b = innerPoint(part);
+          if (!b) return null;
+          var m = c.mag, sc = toScreen(c.center[0] + (b.x - c.center[0]) * m, c.center[1] + (b.y - c.center[1]) * m);
+          return { part: i, wrapped: c.core.indexOf(part) < 0, x: sc[0], y: sc[1], wPx: b.w * m * view.s, area: part.area, inMap: sc[0] >= 0 && sc[0] <= L.W && sc[1] >= 0 && sc[1] < L.mapH };
+        }).filter(Boolean);
+      },
+      // はまる感触（BRIEF7）: 時間・沈む大きさなどの定数、この回で出した回数（はまった数と同じになる）、いま出ている戻り・光
+      snapFx: function () {
+        var t = now();
+        return {
+          timing: { snap: SNAP_MS, settle: SETTLE_MS, flash: FLASH_MS, sink: SINK, sinkPx: SINK_PX, lift: HELD_LIFT, fill: FLASH_FILL, ringPx: FLASH_RING_PX.slice() },
+          count: snapCount,
+          settles: settles.map(function (S) { var k = clamp((t - S.t0) / SETTLE_MS, 0, 1); return { order: S.country.order, t0: S.t0, k: k, sink: S.sink, scale: settleScale(k, S.sink) }; }),
+          flashes: flashes.map(function (f) { var k = clamp((t - f.t0) / FLASH_MS, 0, 1); return { order: f.country.order, t0: f.t0, k: k, alpha: flashAlpha(k) }; })
+        };
+      },
+      // 国 order がいまの表示ではまるときに沈む大きさの比（SINK〜1）
+      sinkOf: function (order) { var c = world.byOrder[order]; return c ? sinkOf(c) : null; },
+      // 最後にはまったピースの記録（離してから光が消えるまで）。released = 離したときの時刻と姿勢、target = 正解位置（画面）、
+      // placed = はまったフレームの時刻と正解位置、drawnAt = そのフレームで戻りと光を描き終えた時刻、ended = 光が消えたフレームの時刻、
+      // frames = 描いたフレームごとの { t, view, active（吸い込まれる途中: k・x・y・s・sink・lift・wrap）, settle（戻り: t0・k・scale）,
+      // flash（光: t0・k・alpha・ring）, px（traceSnap で指定した点と横1列の #fx の画素。戻りと光を描いた直後） }
+      snapTrace: function () { return snapTrace ? JSON.parse(JSON.stringify(snapTrace)) : null; },
+      // 戻り・光を描いた直後に #fx の画素を読む点と横1列（{ points: [[x, y], …], rows: [{ x0, x1, y }, …] }、null で読まない）。次に描くフレームから効く
+      traceSnap: function (spec) {
+        snapProbe = spec ? {
+          points: (spec.points || []).map(function (q) { return [q[0], q[1]]; }),
+          rows: (spec.rows || []).map(function (r) { return { x0: r.x0, x1: r.x1, y: r.y }; })
+        } : null;
+        return !!snapProbe;
       },
       // 地図の反対の端に分かれたポリゴン（±180度）の重心の画面位置と大きさ[px]
       wrappedParts: function (order) {
