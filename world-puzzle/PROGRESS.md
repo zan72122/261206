@@ -10,6 +10,8 @@
 | 2026-12-06 | ゲーム本体 `js/game.js`・`js/kana.js`・`index.html`、素材の `<script>` 用ラッパー `data/world_countries_simplified.js` | 済 |
 | 2026-12-06 | 検証 `tools/verify.mjs`（Node）・`tools/e2e.cjs`（Playwright 実ドラッグ） | 済（どちらも全項目 OK） |
 | 2026-12-06 | ルート index.html からのリンク（3枚目のカード、サムネイル `thumb.svg`） | 済 |
+| 2026-12-06 | 最新の main（pref-puzzle かんたんモード・world-puzzle-exp/）を取り込み、統合後に全検証をやり直し | 済（衝突なし・全項目 OK） |
+| 2026-12-06 | main への反映（PR を作成してマージ）→ GitHub Pages で公開 | 作業中 |
 
 BRIEF には「ルート index.html を変更しない」とあるが、依頼者からの明示の指示によりリンク（カード1枚）だけを追加した。
 既存の `pref-puzzle/`・`okinawa-puzzle/` には手を入れていない。
@@ -65,6 +67,12 @@ node world-puzzle/tools/verify.mjs
 node world-puzzle/tools/e2e.cjs /tmp/world-e2e
 ```
 
+GitHub Pages と同じ HTTP 配信で確かめるときは、リポジトリのルートで `python3 -m http.server 8000` を動かしてから:
+
+```bash
+WORLD_E2E_URL=http://127.0.0.1:8000/world-puzzle/ node world-puzzle/tools/e2e.cjs /tmp/world-e2e-http
+```
+
 ブラウザのコンソールからは `WorldPuzzle.selfTest()`（全40か国のデータと判定）、`WorldPuzzle.autoSolve()`（実際のドロップ処理で全部はめる）。
 
 ### 最新の結果（2026-12-06）
@@ -77,3 +85,6 @@ node world-puzzle/tools/e2e.cjs /tmp/world-e2e
   - 全40か国を order 通りに指でドラッグしてはめる（複数ポリゴンの国・180度をまたぐロシア／アメリカ／ニュージーランドも一体で吸着）
   - 重ね順（はめたフランスが拡大スイスに欠けない、など）、ひらがな帯の表示と ON/OFF、パン・ピンチ、完成演出、画面サイズ変更、外部通信・音・コンソールエラーなし
 - ルート index.html: ローカル HTTP サーバーで3枚のカードが表示され、世界のカードから `world-puzzle/` に遷移して遊べることを確認
+- 最新の main を取り込んだ後: `verify.mjs` OK、`e2e.cjs` は file:// と HTTP 配信（GitHub Pages 相当）の両方ですべて OK。
+  ルートの3枚のカード（画像あり）→ `world-puzzle/`（40か国・最初のトレイ 1〜4）、`pref-puzzle/`・`okinawa-puzzle/` もエラーなく開く。
+  main との差分は `world-puzzle/` とルート index.html のカード1枚だけ（`pref-puzzle/`・`okinawa-puzzle/`・`world-puzzle-exp/` は main のまま）
