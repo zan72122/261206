@@ -6,6 +6,16 @@
  *   間違えたとき WorldVoice.miss()         … 励まし5本からランダム（同じものは2回続けない）
  *   完成したとき WorldVoice.complete()     … 完成2本からランダム（紙吹雪が出るのと同時に game.js から呼ぶ）
  *   タップしたとき WorldVoice.hook(order, iso) … その国の音フック hooks/{order2桁}_{ISO}.mp3（BRIEF4。例 01_RUS.mp3）
+ *   はまった瞬間 WorldVoice.snap()        … 「カチッ」audio/snap.mp3（BRIEF7。game.js が placed より先に呼ぶ。最後の国も）
+ *
+ * - カチッ（BRIEF7。都道府県版 pref-puzzle と同じ素材・同じ鳴らし方）も声と同じ共有の <audio> 1個で鳴らす（iPad Safari は
+ *   同時に鳴らせる音が1本だけのことがあるため、声と重ねない）。カチッは途中で切らない: 鳴っている間（最長 SNAP_MAX_MS）に
+ *   頼まれた音（はまった国の placed、すぐ次のピースを持った hold、完成など）は、カチッが鳴り終わってから鳴らす。
+ *   待たせるのは最後に頼まれた1本だけ（それまで待っていた音はやめる＝最新を優先のまま）。
+ *   カチッは SNAP_VOLUME（声は 1）で鳴らし、placed の声を妨げない（BRIEF7 むぎ決定）。ただし iPad Safari では JavaScript から
+ *   音量を変えられない（常に端末の音量のまま）ので、iPad で placed を妨げないのは「重ねずに、約0.37秒のカチッの後に鳴らす」ほうで担保する。
+ *   音声 OFF の間はカチッも鳴らさない（はまる動きと光は game.js がそのまま出す）。
+ *   カチッのファイル名（SNAP_FILE）は声の正本 manifest から作る data/voice_files.js には入れず、ここで固定する（声の一覧の87本は変えない）。
  *
  * - 音フック（BRIEF4）は hold/placed とは別系統の素材（hooks/ に40本）で、トレイのピースをタップした（動かさずに離した）ときだけ
  *   game.js から呼ぶ。ドラッグを始めたときは今まで通り hold、はまったときは placed だけ。ファイル名は order と ISO で決まる
@@ -35,13 +45,18 @@
   var BASE = 'audio/';
   var HOOK_BASE = 'hooks/';   // 音フック（BRIEF4）
   var HOOK_COUNT = 40;
-  var LOG_MAX = 300;
+  var LOG_MAX = 600;      // BRIEF7 でカチッの記録が1回40件増えたので 300 → 600（1回分を通しても古い記録が消えないように）
+  var SNAP_FILE = 'snap.mp3'; // はまったときの「カチッ」（BRIEF7。pref-puzzle/audio/snap.mp3 と同じ素材、CC0。audio/ に置く）
+  var SNAP_VOLUME = 0.6;      // カチッの音量（声は 1）。placed の声を妨げない大きさ（iPad Safari では効かない。上の説明）
+  var SNAP_MAX_MS = 800;      // カチッ（約0.37秒）の後に続ける音を、これより長くは待たせない（読み込みが遅いときなど）
 
   var el = null;          // 共有の <audio>（DOM には置かない）
   var enabled = true;
   var unlocked = false;
   var lastEnc = -1;
   var current = null;     // いま鳴らしている（鳴らそうとしている）音 {kind, id, file, path, entry}
+  var snapping = null;    // カチッを鳴らしている間 {t: 始めた時刻, timer}（BRIEF7）
+  var queued = null;      // カチッが鳴り終わるのを待っている音 {kind, id, file, base, entry}
   var log = [];           // 検証用: 再生要求の記録
   var errors = 0;         // 読み込めなかった回数（無音で続けた回数）
 
@@ -65,6 +80,11 @@
         if (!isCurrentSrc(el)) return;
         errors++;
         current.entry.failed = true;
+        if (snapping && current.kind === 'snap') endSnap('error'); // カチッが読めない: 待たせている音をすぐ鳴らす
+      });
+      // カチッ（BRIEF7）が鳴り終わった: 待たせていた音を鳴らす
+      el.addEventListener('ended', function () {
+        if (snapping && current && current.kind === 'snap' && isCurrentSrc(el)) endSnap('ended');
       });
     } catch (_) {
       el = null;
@@ -102,7 +122,8 @@
     record({ kind: 'unlocked', by: how });
   }
 
-  function safePlay(a, how, entry) {
+  // onFail: 再生を拒否された・始められなかったとき（カチッの待ちを終わらせるのに使う）
+  function safePlay(a, how, entry, onFail) {
     try {
       var p = a.play();
       if (p && typeof p.then === 'function') {
@@ -111,6 +132,7 @@
           if (entry) entry.started = true;
         }, function (err) {
           if (entry) entry.rejected = (err && err.name) || 'Error'; // 再生拒否・読み込み失敗: 無音で続行
+          if (onFail) onFail();
         });
       } else {
         markUnlocked(how); // play() が Promise を返さない古いブラウザ
@@ -118,6 +140,7 @@
       }
     } catch (err) {
       if (entry) entry.rejected = (err && err.name) || 'Error';
+      if (onFail) onFail();
     }
   }
 
@@ -126,30 +149,85 @@
     try { el.pause(); } catch (_) { /* noop */ }
   }
 
-  // 新しい音を始める（再生中の音は止める。重ねて鳴らさない）。base はフォルダ（省略時は audio/。音フックは hooks/）
+  // 鳴らす音を頼む。base はフォルダ（省略時は audio/。音フックは hooks/）。
+  // カチッ（BRIEF7）が鳴っている間は切らずに、鳴り終わるまで待たせる（待っていた音は新しく頼まれた音と入れ替える）
   function play(kind, id, file, base) {
     if (!file) return;
     if (!enabled) { record({ kind: kind, id: id, file: file, muted: true }); return; }
     var entry = { kind: kind, id: id, file: file, unlocked: unlocked };
     record(entry);
+    if (snapping) {
+      if (queued) queued.entry.dropped = true;
+      entry.queued = true;
+      queued = { kind: kind, id: id, file: file, base: base, entry: entry };
+      return;
+    }
+    start(kind, id, file, base, entry);
+  }
+
+  // 新しい音を始める（再生中の音は止める。重ねて鳴らさない）。始められなければ false
+  function start(kind, id, file, base, entry, onFail) {
     var a = audio();
-    if (!a) { entry.rejected = 'NoAudio'; return; }
+    if (!a) { entry.rejected = 'NoAudio'; return false; }
     stopAudio();
     var path = (base || BASE) + file;
     current = { kind: kind, id: id, file: file, path: path, entry: entry };
+    // カチッだけ小さく、ほかの音（声・音フック）は元の大きさ。iPad Safari では音量を変えられない（常に 1 のまま）
+    try { a.volume = kind === 'snap' ? SNAP_VOLUME : 1; } catch (_) { /* noop */ }
     try {
       a.src = path;
     } catch (_) {
       entry.rejected = 'Error';
-      return;
+      return false;
     }
-    safePlay(a, kind, entry);
+    safePlay(a, kind, entry, onFail);
+    return true;
+  }
+
+  // はまった瞬間の「カチッ」（BRIEF7）。鳴り終わる（または鳴らせない・SNAP_MAX_MS たつ）まで、次の音を待たせる
+  function snap() {
+    if (!enabled) { record({ kind: 'snap', id: null, file: SNAP_FILE, muted: true }); return; }
+    if (snapping) { // 前のカチッがまだ鳴っている（続けてはめた）: 待っていた音はやめて、カチッを鳴らし直す
+      clearTimeout(snapping.timer);
+      snapping = null;
+      if (queued) queued.entry.dropped = true;
+      queued = null;
+    }
+    var entry = { kind: 'snap', id: null, file: SNAP_FILE, unlocked: unlocked, volume: SNAP_VOLUME };
+    record(entry);
+    var token = { t: now(), timer: 0 };
+    snapping = token;
+    token.timer = setTimeout(function () { if (snapping === token) endSnap('timeout'); }, SNAP_MAX_MS);
+    if (!start('snap', null, SNAP_FILE, BASE, entry, function () { if (snapping === token) endSnap('rejected'); })) endSnap('no-audio');
+  }
+
+  // カチッが鳴り終わった（why: ended / error / rejected / timeout / no-audio）: 待っていた音を鳴らす
+  function endSnap(why) {
+    if (!snapping) return;
+    clearTimeout(snapping.timer);
+    snapping = null;
+    var q = queued;
+    queued = null;
+    if (!q) return;
+    q.entry.waited = Math.round(now() - q.entry.t);
+    q.entry.after = why;
+    q.entry.unlocked = unlocked;
+    start(q.kind, q.id, q.file, q.base, q.entry);
+  }
+
+  // 鳴っている音も、待っている音もやめる（OFF・画面が隠れた・新しい回）
+  function halt() {
+    if (snapping) clearTimeout(snapping.timer);
+    snapping = null;
+    if (queued) queued.entry.dropped = true;
+    queued = null;
+    stopAudio();
   }
 
   // ---------- iPad Safari 向けの解錠 ----------
   // window の capture で受けるので、ゲーム側の処理（hold などの再生）より先に動く。
   function onUserEvent(e) {
-    if (unlocked) return;
+    if (unlocked || snapping) return; // カチッの途中に無音へ差し替えない
     var a = audio();
     if (!a || !a.paused) return; // 再生中（許可された音が鳴り始めている）なら邪魔しない
     record({ kind: 'unlock-try', event: e.type });
@@ -163,14 +241,14 @@
   });
 
   // 画面が隠れたら鳴っている音を止める
-  document.addEventListener('visibilitychange', function () { if (document.hidden) stopAudio(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) halt(); });
 
   // ---------- ON/OFF ボタン ----------
   var button = document.getElementById('voice-toggle');
 
   function setEnabled(on) {
     enabled = !!on;
-    if (!enabled) stopAudio();
+    if (!enabled) halt(); // カチッも、カチッの後に待たせている音もやめる
     if (button) button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
     record({ kind: enabled ? 'on' : 'off' });
   }
@@ -224,10 +302,12 @@
       var i = pick(FILES.complete, -1);
       if (i >= 0) play('complete', null, FILES.complete[i]);
     },
+    // はまった瞬間の「カチッ」（BRIEF7）: game.js の finishPlace から placed より先に呼ぶ
+    snap: snap,
     hookFile: hookFile,
     setEnabled: setEnabled,
     isEnabled: function () { return enabled; },
-    stop: stopAudio,
+    stop: halt,
 
     // 検証用（画面には何も出さない）
     debug: {
@@ -237,11 +317,16 @@
           enabled: enabled,
           unlocked: unlocked,
           current: current ? { kind: current.kind, id: current.id, file: current.file } : null,
+          snapping: !!snapping,
+          queued: queued ? { kind: queued.kind, id: queued.id, file: queued.file } : null,
           src: src.indexOf('data:') === 0 ? 'silent' : src.split('/').pop(),
           paused: el ? el.paused : true,
           currentTime: el ? el.currentTime : 0,
+          volume: el ? el.volume : 1,
+          snapVolume: SNAP_VOLUME,
+          snapMaxMs: SNAP_MAX_MS,
           errors: errors,
-          files: FILES ? { hold: Object.keys(FILES.hold || {}).length, placed: Object.keys(FILES.placed || {}).length, enc: (FILES.enc || []).length, complete: (FILES.complete || []).length } : null
+          files: FILES ? { hold: Object.keys(FILES.hold || {}).length, placed: Object.keys(FILES.placed || {}).length, enc: (FILES.enc || []).length, complete: (FILES.complete || []).length, snap: SNAP_FILE } : null
         };
       },
       log: function () { return log.map(function (e) { return Object.assign({}, e); }); },
