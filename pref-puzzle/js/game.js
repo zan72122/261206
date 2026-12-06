@@ -15,10 +15,13 @@
  *   指が TAP_SLOP 以上動いたらドラッグの始まりで、県名ボイス（hold）と難易度の介助（自動ズーム・光・境界線）を始める。
  *   動かさずに離したらタップで、ピースはトレイに戻り、その県の音フック（hook）を鳴らす（はめる判定・励ましはしない）。
  *
- * お助けアイコン（BRIEF5）: ドラッグしている（ピースを選んでいる）間だけ、まわりの県にその県自身のアイコン
- *   （data/hint_icons.js = hint_icons/icon_{コード}.svg）を、遠い県 → 近い県 → 正解の4隅 の順に1つずつ #fx に出す。
- *   どこに・どの順に出すかは hints.js（PrefHints）、いつ出すかはレベル帯ごとに difficulty.js の params().icons。
- *   ほかの易化（ズーム・光・トレイ・境界線）と一緒に、全レベルで効く。離す・はめる・持ち直すと消える。音声の ON/OFF とは無関係。
+ * お助けアイコン（BRIEF5、提示のしかたは BRIEF5R）: プレイヤーが何もしなくても、回の始めからトレイの左端のピースから順に、
+ *   1ピースずつ「その県の正解のまわりの県に、その県自身のアイコン（data/hint_icons.js = hint_icons/icon_{コード}.svg）」を
+ *   遠い県 → 近い県 →（囲みまで行く巡なら）正解の4隅 の順に1つずつ #fx に出す（自動提示）。1ピース分が終わったら消して
+ *   右隣のピースへ、右端まで行ったら左端に戻って繰り返す。ピースを持っても止めず、持ったピースに切り替えもしない。
+ *   ペースは固定（1秒で1つ目、1.5秒ごと、最後のアイコンから2秒見せて次へ）。4隅の囲みまで行くのは、前半は毎回・
+ *   中盤はそのピースの2巡目から・後半は3巡目から（difficulty.js の params().icons）。提示中のピースがはまったら打ち切って次へ、
+ *   トレイを配り直したら左端から数え直す。どこに・どの順に出すかは hints.js（PrefHints）。音声の ON/OFF とは無関係。
  * - 県名のひらがな表示（BRIEF6）: ピースを持った（トレイのピースに触れた）とき と はまったとき に、kana.js（PrefKana）の
  *   画面上部中央の帯へ県名だけをひらがなで出す。次のピースを持つまで出したまま（間違えて落としても最後に持った県のまま）。
  *   新しい回を始めると消す。難易度とは連動せず、ON/OFF は「あ」ボタン（kana.js）。
@@ -109,8 +112,12 @@
   var selBorders = null;  // 持っている間だけ境界線を描く県（{ all: true } または { ids: {id: true} }）
   var mapForce = false;   // 境界線の描き方が変わったので地図を描き直す
   var landPath = null, halfPaths = {}, halfBoxes = {};
-  var hint = null;        // お助けアイコン（BRIEF5）: { t0, end, id, cfg, list: [出すアイコン] }
-  var hintTimer = 0;      // 次のアイコンを出す時刻に描き直すためのタイマー
+  var hint = null;        // お助けアイコン: いま提示しているピース { t0, end, id, pass, cfg, list: [出すアイコン], until, surround }
+  var hintOld = null;     // 消えている途中の、前のピースの提示
+  var auto = null;        // 自動提示の進み { pos: 次に見るトレイの位置（左端 0）, nextAt: 次のピースの提示を始める時刻 }
+  var hintPass = {};      // 県 id → この回で何巡目まで提示したか
+  var hintsOn = true;     // 検証用: 自動提示を止められる（ほかの易化を #fx の画素で確かめるテストで、アイコンが重ならないように）
+  var hintTimer = 0, hintDue = Infinity; // 次のアイコン・次のピースの時刻に描き直すためのタイマー
   var hintAnim = false;   // アイコンがふくらんでいる／消えている途中
   var hintImg = {};       // 県 id → { img, ok, bmp: {大きさ: 描いておいた canvas} }
 
@@ -278,6 +285,7 @@
     });
     layoutSlots();
     dirty.tray = true;
+    restartHints(t); // お助けアイコンの自動提示は左端のピースから数え直す
   }
 
   function hitTray(x, y) {
@@ -391,6 +399,7 @@
     flashes.push({ pref: a.pref, t0: t });
     voice('placed', a.pref.id);
     kana('show', a.pref.id); // はまったときも県名のひらがな（次のピースを持つまで出したまま）
+    hintPlaced(a.pref.id, t); // 提示中のピースなら打ち切って次へ
     dirty.map = dirty.tray = dirty.fx = true;
     var batchDone = game.batch.every(function (i) { return i.state === 'placed'; });
     if (batchDone) {
@@ -403,6 +412,7 @@
   function complete(t) {
     game.done = true;
     game.batch = [];
+    stopHints(t);
     zoomHome = null;
     animateView(computeFit(), 900, true, t + 150);
     confetti = makeConfetti(t + 300);
@@ -451,13 +461,12 @@
 
   // ピースを持った（選んだ）
   function beginSelection(p, t) {
-    var P = lv.P, settled = { s: view.s, tx: view.tx, ty: view.ty }; // 介助が落ち着いたあとの表示
+    var P = lv.P;
     if (P.zoom !== null) {
       // 自動ズーム: その県の地方（レベルが上がるほど広い範囲）が映るように寄る。
       // 前の選択から戻っている途中なら、戻る先（選ぶ前の表示）はそのまま覚えておく
       if (!zoomHome) zoomHome = { s: view.s, tx: view.tx, ty: view.ty };
-      settled = zoomTarget(p.id);
-      animateView(settled, ZOOM_IN_MS, false, t);
+      animateView(zoomTarget(p.id), ZOOM_IN_MS, false, t);
     } else if (P.glow) {
       // ヒントの光: その県を含む東/西日本がほんのり光る（ズームとは同時に使わない）
       var half = Lv.halfOf(p.id);
@@ -473,7 +482,6 @@
       mapForce = true;
       dirty.map = true;
     }
-    beginHints(p, t, settled);
   }
 
   // 選択が終わった（離した）。はまったときの表示の戻しは、はまり終わってから（finishPlace）
@@ -484,7 +492,6 @@
 
   function clearSelection() {
     if (glow && !glow.end) glow.end = now();
-    endHints();
     if (selBorders) {
       selBorders = null;
       mapForce = true;
@@ -542,32 +549,97 @@
     return h.bmp[k];
   }
 
-  // ピースを選んだ: 出すアイコンと時刻を決める。v = 自動ズームが落ち着いたあとの表示（その範囲に入る県に出す）
-  function beginHints(p, t, v) {
-    endHints();
-    hint = null;
-    var cfg = lv.P.icons;
-    if (!cfg || !Hints || !window.PREF_HINT_ICONS) return;
-    var vb = [-v.tx / v.s, -v.ty / v.s, (L.W - v.tx) / v.s, (L.mapH - v.ty) / v.s];
-    var list = Hints.timeline(cfg, Hints.plan(world, p.id, { s: v.s, view: vb, approach: cfg.approach }));
-    list.forEach(function (it) { hintIcon(it.id); });
-    hint = { t0: t, end: 0, id: p.id, cfg: cfg, list: list };
+  // ---------- 自動提示（BRIEF5R） ----------
+  // 新しいトレイを配った（回の始め・補充）: 前の提示を消し、左端のピースから数え直す
+  function restartHints(t) {
+    endHints(t);
+    auto = { pos: 0, nextAt: t };
     dirty.fx = true;
   }
 
-  // 選択が終わった: アイコンを消す（すぐ薄くして消す）
-  function endHints() {
-    if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0; }
-    if (hint && !hint.end) { hint.end = now(); dirty.fx = true; }
+  // 自動提示をやめる（完成したとき・回を始め直すとき）
+  function stopHints(t) {
+    endHints(t);
+    auto = null;
   }
 
-  // #fx に出ているアイコンを描く。描いた範囲を返す。次のアイコンの時刻にはタイマーで描き直す
-  function drawHints(c, t) {
+  // いまの提示を消し始める（0.18秒で薄くして消す）
+  function endHints(t) {
+    if (!hint) return;
+    hint.end = t;
+    hintOld = hint;
+    hint = null;
+    dirty.fx = true;
+  }
+
+  // プレイヤーが選んでいる表示（自動ズーム中は寄る前の表示、動かしている途中は行き先）。アイコンはこの表示に合わせて置く
+  function baseView() {
+    var v = zoomHome || (viewAnim ? viewAnim.target : view);
+    return { s: v.s, tx: v.tx, ty: v.ty };
+  }
+
+  // 提示を進める（毎フレーム）: 1ピース分が終わったら消して次へ。次のピースはトレイの右隣（右端の次は左端）の、まだはまっていないピース
+  function stepHints(t) {
+    if (hintOld && t - hintOld.end >= HINT_OUT_MS) hintOld = null;
+    if (!hintsOn || !auto || game.done || !lv.P || !lv.P.icons || !Hints || !window.PREF_HINT_ICONS) return;
+    if (hint && t - hint.t0 >= hint.until) { endHints(t); auto.nextAt = t; }
+    if (hint || t < auto.nextAt) return;
+    var n = game.batch.length;
+    for (var k = 0; k < n; k++) {
+      var i = (auto.pos + k) % n, it = game.batch[i];
+      if (it.state === 'placed' || (active && active.it === it && active.phase === 'snap')) continue; // はまった・はまる途中
+      auto.pos = (i + 1) % n;
+      beginHints(it.pref, t);
+      return;
+    }
+    auto.nextAt = Infinity; // 残っていない（次の配り直しを待つ）
+  }
+
+  // ピース p の提示を始める: 何巡目かを数え、出すアイコンと時刻を決める
+  function beginHints(p, t) {
+    var cfg = lv.P.icons, pass = (hintPass[p.id] || 0) + 1, v = baseView();
+    hintPass[p.id] = pass;
+    var vb = [-v.tx / v.s, -v.ty / v.s, (L.W - v.tx) / v.s, (L.mapH - v.ty) / v.s];
+    var tl = Hints.timeline(cfg, Hints.plan(world, p.id, { s: v.s, view: vb, approach: cfg.approach }), pass);
+    tl.icons.forEach(function (it) { hintIcon(it.id); });
+    hint = { t0: t, end: 0, id: p.id, pass: pass, cfg: cfg, list: tl.icons, until: tl.until, surround: tl.surround };
+    dirty.fx = true;
+  }
+
+  // 提示中のピースがはまった: 打ち切って次のピースへ
+  function hintPlaced(id, t) {
+    if (!hint || hint.id !== id) return;
+    endHints(t);
+    if (auto) auto.nextAt = t;
+  }
+
+  // 次に描き直す時刻（次のアイコン・1ピース分の終わり・次のピースの始まり）にタイマーを掛ける
+  function wakeHints(t) {
+    var at = Infinity;
+    if (hint) {
+      var el = t - hint.t0;
+      for (var i = 0; i < hint.list.length; i++) if (hint.list[i].at > el) at = Math.min(at, hint.t0 + hint.list[i].at);
+      at = Math.min(at, hint.t0 + hint.until);
+    } else if (auto && auto.nextAt > t) at = auto.nextAt;
+    if (!(at < Infinity) || (hintTimer && hintDue <= at)) return;
+    if (hintTimer) clearTimeout(hintTimer);
+    hintDue = at;
+    hintTimer = setTimeout(function () { hintTimer = 0; hintDue = Infinity; dirty.fx = true; schedule(); }, Math.max(0, at - t) + 4);
+  }
+
+  function clearHintTimer() {
+    if (hintTimer) clearTimeout(hintTimer);
+    hintTimer = 0;
+    hintDue = Infinity;
+  }
+
+  // 提示 h のアイコンを #fx に描く。描いた範囲を返す
+  function drawHints(c, t, h) {
     // 消えている途中は時刻を止める（消えながら次のアイコンが出てこないように）
-    var h = hint, d = L.dpr, el = (h.end || t) - h.t0, fade = 1, drawn = null, next = Infinity;
+    var d = L.dpr, el = (h.end || t) - h.t0, fade = 1, drawn = null;
     if (h.end) {
       fade = 1 - (t - h.end) / HINT_OUT_MS;
-      if (fade <= 0) { hint = null; return null; }
+      if (fade <= 0) return null;
       hintAnim = true;
     }
     c.save();
@@ -579,23 +651,24 @@
     c.imageSmoothingQuality = 'high';
     for (var i = 0; i < h.list.length; i++) {
       var it = h.list[i];
-      if (it.at > el) { if (it.at < next) next = it.at; continue; }
+      if (it.at > el) continue;
       var ic = hintIcon(it.id);
       if (!ic.ok) continue;
       var k = clamp((el - it.at) / HINT_IN_MS, 0, 1);
       if (k < 1 && !h.end) hintAnim = true;
-      var sc = toScreen(it.x, it.y), size = 2 * it.r * view.s, w = size * (0.4 + 0.6 * easeOutCubic(k));
+      // 地図と一緒に動く。拡大したときは置いたときの大きさより大きくしない（正方形が小さくなるだけなので正解には重ならない）
+      var sc = toScreen(it.x, it.y), size = hintSize(it), w = size * (0.4 + 0.6 * easeOutCubic(k));
       c.globalAlpha = fade * clamp(k / 0.6, 0, 1);
       c.drawImage(hintBitmap(ic, size * d), sc[0] - w / 2, sc[1] - w / 2, w, w);
       drawn = unite(drawn, [sc[0] - size / 2 - 1, sc[1] - size / 2 - 1, sc[0] + size / 2 + 1, sc[1] + size / 2 + 1]);
     }
     c.restore();
-    if (!h.end && next < Infinity && !hintTimer) {
-      hintTimer = setTimeout(function () { hintTimer = 0; dirty.fx = true; schedule(); }, Math.max(0, next - el) + 4);
-    }
     if (!drawn) return null;
     return [Math.max(0, drawn[0]), Math.max(0, drawn[1]), Math.min(L.W, drawn[2]), Math.min(L.mapH, drawn[3])];
   }
+
+  // アイコンの画面上の大きさ[px]
+  function hintSize(it) { return Math.min(2 * it.r * view.s, it.px); }
 
   // いまの地図の境界線の描き方: 'all' = 全県（いつもの地図）、'some' = はまった県と、選択中に見せる県だけ
   function borderMode() {
@@ -657,8 +730,9 @@
     var t = now();
     active = null;
     glow = null;
-    endHints();
-    hint = null;
+    hint = hintOld = auto = null;
+    hintPass = {};
+    clearHintTimer();
     selBorders = null;
     zoomHome = null;
     viewAnim = null;
@@ -998,11 +1072,11 @@
         }
       }
     }
-    if (hint) {
-      // お助けアイコン（持っているピースより下、地図と光より上）
-      var hb2 = drawHints(c, t);
+    // お助けアイコン（持っているピースより下、地図と光より上）。消えている途中の前の提示も
+    [hintOld, hint].forEach(function (h) {
+      var hb2 = h && drawHints(c, t, h);
       if (hb2) drawn = unite(drawn, hb2);
-    }
+    });
     if (active) {
       var pose = active.phase === 'held' ? heldPose(t) : active.pose;
       var lifted = active.phase === 'held' ? 6 : active.phase === 'return' ? 4 : 0;
@@ -1028,12 +1102,14 @@
     if (viewAnim) { stepViewAnim(t); dirty.map = true; more = true; }
     if (active) { if (updateActive(t)) more = true; dirty.fx = true; }
     if (flashes.length || glow) { dirty.fx = true; more = true; }
-    if (hint) dirty.fx = true;
+    stepHints(t);
+    if (hint || hintOld) dirty.fx = true;
     if (confetti) { stepConfetti(t); dirty.fx = true; more = true; }
     if (dirty.map) { dirty.map = updateMap(t); if (dirty.map) more = true; }
     if (dirty.tray) { dirty.tray = drawTray(t); if (dirty.tray) more = true; }
     hintAnim = false;
     if (dirty.fx) { drawFx(t); dirty.fx = false; }
+    wakeHints(t);
     if (more || hintAnim) schedule();
   }
 
@@ -1338,19 +1414,39 @@
       zoomHome: function () { return zoomHome ? Object.assign({}, zoomHome) : null; },
       viewAnimating: function () { return !!viewAnim; },
       // お助けアイコン: いま出す予定のアイコン（画面座標・大きさ・出す時刻・出ているか）
+      // お助けアイコンの自動提示を止める／また始める（検証用。止めるとすぐ消す）
+      autoHints: function (on) {
+        hintsOn = !!on;
+        if (!hintsOn) { endHints(now()); hintOld = null; clearHintTimer(); }
+        dirty.fx = true;
+        schedule();
+        return hintsOn;
+      },
+      // お助けアイコンの自動提示: いま提示しているピース（current）、消えている途中の前の提示（fading）、次の順番、巡の数
       hints: function () {
-        if (!hint) return null;
-        var t = now(), el = t - hint.t0;
+        var t = now();
+        function desc(h) {
+          if (!h) return null;
+          var el = (h.end || t) - h.t0;
+          return {
+            id: h.id, pass: h.pass, surround: h.surround, band: h.cfg.band, elapsed: t - h.t0, ended: !!h.end, until: h.until,
+            cfg: Object.assign({}, h.cfg),
+            icons: h.list.map(function (it) {
+              var sc = toScreen(it.x, it.y);
+              return {
+                id: it.id, kind: it.kind, dir: it.dir || null, at: it.at,
+                shown: it.at <= el && !h.end, loaded: !!(hintImg[it.id] && hintImg[it.id].ok),
+                x: sc[0], y: sc[1], size: hintSize(it), px: it.px, wx: it.x, wy: it.y, r: it.r, d: it.d
+              };
+            })
+          };
+        }
         return {
-          id: hint.id, band: hint.cfg.band, elapsed: el, ended: !!hint.end, cfg: Object.assign({}, hint.cfg),
-          icons: hint.list.map(function (it) {
-            var sc = toScreen(it.x, it.y);
-            return {
-              id: it.id, kind: it.kind, dir: it.dir || null, slot: it.slot == null ? null : it.slot, at: it.at,
-              shown: it.at <= el && !hint.end, loaded: !!(hintImg[it.id] && hintImg[it.id].ok),
-              x: sc[0], y: sc[1], size: 2 * it.r * view.s, wx: it.x, wy: it.y, r: it.r, d: it.d
-            };
-          })
+          current: desc(hint),
+          fading: hintOld && t - hintOld.end < HINT_OUT_MS ? desc(hintOld) : null,
+          auto: auto ? { pos: auto.pos, nextIn: auto.nextAt - t } : null,
+          passes: Object.assign({}, hintPass),
+          tray: game.batch.map(function (i) { return { id: i.pref.id, state: i.state }; })
         };
       },
       glow: function () { var t = now(); return glow ? { half: glow.half, id: glow.id, opacity: glow.opacity, duration: glow.duration, alpha: glowAlpha(t), ended: !!glow.end } : null; },

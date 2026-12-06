@@ -17,11 +17,14 @@
  *
  * お助けアイコン（BRIEF5）は独立したフェーズではなく、全レベルに付く。梯子は
  *   ズーム+アイコン → 光+アイコン → 選択肢（並び・数・顔ぶれ）+アイコン → 境界線+アイコン
- * になり、上の配分（どの易化をどのレベルで外すか）はそのまま。アイコンの出方だけを3つのレベル帯で弱めていく（付録）。
- *   L1–33  前半  持って2秒で出始め、2秒ごとに1つ。12秒で正解の4隅を囲む
- *   L34–66 中盤  8秒で出始め、3秒ごとに1つ。32秒で4隅を囲む（時間がかかっているときだけ）
- *   L67–99 後半  15秒で出始め、4秒ごとに1つ。近づきの6つ（35秒）で一度止まり、60秒からようやく4隅を出す（72秒で囲む）
- * どこに出すか（遠い県 → 近い県 → 4隅）は hints.js。
+ * になり、上の配分（どの易化をどのレベルで外すか）はそのまま。
+ * 提示は自動（BRIEF5R）: ピースを持つかどうかに関係なく、ラウンドの始めからトレイの左端のピースから順に1ピースずつ、
+ * 最後まで行ったら左端に戻って繰り返す。ペースはレベル帯と無関係の固定（1秒で1つ目、1.5秒ごと、形がそろったら2秒見せて次へ）。
+ * レベル帯で変わるのは、近づきのアイコンの数と、4隅の囲みまで行くのがそのピースの何巡目からか（付録のレベル帯を維持）:
+ *   L1–33  前半  近づき2つ → 毎回4隅を囲む
+ *   L34–66 中盤  近づき5つ → 1巡目は囲みの一歩手前（近づきの最後）で止め、2巡目から4隅を囲む
+ *   L67–99 後半  近づき6つ → 2巡目までは囲みの一歩手前で止め、3巡目から4隅を囲む
+ * どこに出すか（遠い県 → 近い県 → 4隅）は hints.js、いつ・どのピースを出すかは game.js。
  *
  * 外した易化は以後ずっと外したまま（どの軸も、レベルが上がって易しくなることはない）。
  * はまった県の境界線はどのレベルでも描く（はまった県とまだの県の境目は色の違いで元々見えているので、
@@ -106,24 +109,28 @@
   }
 
   /*
-   * お助けアイコン（BRIEF5、付録のレベル帯）。どのフェーズにも付く（ズームや光とも同時に効く）。
-   *   start   : ピースを持ってから最初のアイコンを出すまで[ms]
-   *   step    : 次のアイコンを出すまでの間隔[ms]
-   *   approach: 4隅より前に出す「近づき」のアイコンの数（遠い県 → 近い県）
-   *   cornerAt: 4隅のアイコンを出し始めてよい時刻[ms]（後半は近づきの後ここまで止まる）
-   *   → 4隅は max(start + approach × step, cornerAt) から step ごとの4つの枠に出し（隅が海で3つ以下なら後ろから詰める）、
-   *     そろう時刻 = max(start + approach × step, cornerAt) + 3 × step
-   *      前半 2 + 2×2 = 6秒から 2秒ごと → 12秒 / 中盤 8 + 5×3 = 23秒から → 32秒 / 後半 60秒から 4秒ごと → 72秒
+   * お助けアイコン（BRIEF5 → BRIEF5R の自動提示）。どのフェーズにも付く（ズームや光とも同時に効く）。
+   * ペースはレベル帯と無関係の固定（ICON_PACE、むぎ設計の「速い固定ペース」）。1ピース分の提示を始めてから
+   *   start: 1つ目のアイコンを出すまで[ms]   step: 次のアイコンまで[ms]
+   *   hold : 最後のアイコン（囲みまで行くときは4隅の最後）を出してから、消して次のピースへ移るまで[ms]
+   * レベル帯（付録の区切り）で変わるのは
+   *   approach    : 4隅より前に出す「近づき」のアイコンの数（遠い県 → 近い県）
+   *   surroundFrom: そのピースの何巡目の提示から4隅の囲みまで行くか（それより前は近づきの最後 = 囲みの一歩手前で止める）
+   *   → 1ピース分の長さ: 前半 1 + 5×1.5 + 2 = 10.5秒（4隅が4つの県）／中盤 1巡目 9秒・2巡目から 15秒／
+   *     後半 2巡目まで 10.5秒・3巡目から 16.5秒
    */
+  var ICON_PACE = { start: 1000, step: 1500, hold: 2000 };
   var ICON_BANDS = [
-    { band: 'early', to: 33, start: 2000, step: 2000, approach: 2, cornerAt: 0 },
-    { band: 'mid', to: 66, start: 8000, step: 3000, approach: 5, cornerAt: 0 },
-    { band: 'late', to: 99, start: 15000, step: 4000, approach: 6, cornerAt: 60000 }
+    { band: 'early', to: 33, approach: 2, surroundFrom: 1 },
+    { band: 'mid', to: 66, approach: 5, surroundFrom: 2 },
+    { band: 'late', to: 99, approach: 6, surroundFrom: 3 }
   ];
   function iconBand(L) {
     for (var i = 0; i < ICON_BANDS.length; i++) {
       var b = ICON_BANDS[i];
-      if (L <= b.to) return { band: b.band, start: b.start, step: b.step, approach: b.approach, cornerAt: b.cornerAt };
+      if (L <= b.to) {
+        return { band: b.band, approach: b.approach, surroundFrom: b.surroundFrom, start: ICON_PACE.start, step: ICON_PACE.step, hold: ICON_PACE.hold };
+      }
     }
     return null;
   }
@@ -250,7 +257,7 @@
   }
 
   // ---------- 検証用: 易化の強さを「強いほど大きい」数値にして、レベルに対して増えないことを確かめる ----------
-  //   iconStart / iconStep / iconSurround: お助けアイコンの出始め・間隔・4隅がそろう時刻の逆数（早いほど大きい）
+  //   iconSurround: お助けアイコンの4隅の囲みに行くのが何巡目からかの逆数（早いほど大きい。ペースはどのレベルも同じ）
   //   place: 場所の介助。ズーム期は 1 + (全体表示に対する倍率の対数の平均)、光の期は 0〜1（不透明度×点灯時間を
   //          L26 で 1 とする）、どちらもなければ 0。ズームの最後（L25）は東/西日本が拡大されて映り、
   //          光の最初（L26）は拡大なしで東/西日本が光るだけなので、L25 ≥ 1 > L26 になる。
@@ -264,17 +271,15 @@
     } else if (P.glow) {
       place = (P.glow.opacity * P.glow.duration) / (0.35 * 2500);
     }
-    var ic = P.icons, surround = Math.max(ic.start + ic.approach * ic.step, ic.cornerAt) + 3 * ic.step;
+    var ic = P.icons;
     return {
       place: place,
       grouped: P.grouped,
       batch: P.batch,
       bias: P.bias,
       border: BORDER_ORDER.length - BORDER_ORDER.indexOf(P.border.mode) + P.border.near / 10,
-      // お助けアイコン: 出始めが早いほど・間隔が短いほど・4隅がそろうのが早いほど強い
-      iconStart: 1000 / ic.start,
-      iconStep: 1000 / ic.step,
-      iconSurround: 1000 / surround
+      // お助けアイコン: 4隅の囲みに早い巡から行くほど強い
+      iconSurround: 1 / ic.surroundFrom
     };
   }
 
@@ -287,6 +292,7 @@
     HALVES: HALVES,
     FACE_K: FACE_K,
     ICON_BANDS: ICON_BANDS,
+    ICON_PACE: ICON_PACE,
     clampLevel: clampLevel,
     params: params,
     makeOrder: makeOrder,

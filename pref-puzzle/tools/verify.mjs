@@ -14,10 +14,11 @@
 //   - 音フック（BRIEF4）: hooks/ に hook_01〜47.mp3 がちょうど揃い、どれも空でない MP3。hooks_manifest.md が
 //       47県を1行ずつ（県名も一致）載せ、ライセンスは CC0 か CC-BY。data/hook_credits.js が manifest の
 //       CC-BY 素材と一致する
-//   - お助けアイコン（BRIEF5）: hint_icons/icon_01〜47.svg が揃い、data/hint_icons.js が一致する。レベル帯の時刻が付録どおり
-//       （前半 L1〜33 は 2秒から2秒ごとで10〜14秒に4隅、中盤 L34〜66 は 8秒から3秒ごとで30秒以降、後半 L67〜99 は
-//       15秒から4秒ごとで、4隅＝正解に接する県は60秒より前に出ない）。全47県 × 自動ズーム・全体表示・拡大の各表示 × 乱数で、
-//       正解の県には絶対に重ならない・正解の県のアイコンは出ない・近づきは遠い → 近いの順で正解に接する県を使わない・
+//   - お助けアイコン（BRIEF5、提示は BRIEF5R の自動提示）: hint_icons/icon_01〜47.svg が揃い、data/hint_icons.js が一致する。
+//       ペースはどのレベルも同じ固定（1秒で1つ目、1.5秒ごと、最後のアイコンから2秒で次のピースへ）。レベル帯（前半 L1〜33・
+//       中盤 L34〜66・後半 L67〜99）で、近づきの数（2・5・6）と、4隅の囲みまで行くのがそのピースの何巡目からか（毎回・2巡目・
+//       3巡目）が決まり、囲みまで行かない巡では近づきの最後（正解に接する県は出ない）で止まる。全47県 × 全体表示・拡大の各表示 ×
+//       乱数 × 巡で、正解の県には絶対に重ならない・正解の県のアイコンは出ない・近づきは遠い → 近いの順で正解に接する県を使わない・
 //       4隅は別々の県でそれぞれの隅の側にある・アイコン同士が大きく重ならない・大きさが上限と下限の間
 //   - 県名のひらがな（BRIEF6）: js/kana.js の表が BRIEF6.md「ひらがな表記」と47県すべて一致し、ひらがなだけで、
 //       接尾辞（けん・ふ・と）が付いていない（県名の漢字から「県・府・都」を除いた読みの表をそのまま使う）。
@@ -225,7 +226,7 @@ const lvRows = [];
       glow: P.glow ? `${P.glow.opacity.toFixed(2)} / ${(P.glow.duration / 1000).toFixed(2)}s` : '-',
       tray: P.batch, grouped: P.grouped, bias: P.bias.toFixed(2), 'first8 avg rank': avg.toFixed(1),
       border: P.border.mode + (P.border.mode === 'near' ? ' ' + P.border.near : ''),
-      icons: `${P.icons.band} ${P.icons.start / 1000}s+${P.icons.step / 1000}s 4隅${(Math.max(P.icons.start + P.icons.approach * P.icons.step, P.icons.cornerAt) + 3 * P.icons.step) / 1000}s`,
+      icons: `${P.icons.band} 近づき${P.icons.approach} 囲み${P.icons.surroundFrom}巡目から`,
     });
   }
   // 海岸線と県境の分け方（境界線を隠すときに使う）
@@ -247,16 +248,14 @@ let hintPlans = 0, hintIcons = 0;
   try { hintData = readFileSync(new URL('../data/hint_icons.js', import.meta.url), 'utf8'); } catch (_) { /* 下で検出 */ }
   try { if (hintData !== buildHintData()) errors.push('お助けアイコン: data/hint_icons.js が hint_icons/*.svg と一致しない（node tools/build-hint-data.mjs で作り直す）'); } catch (e) { errors.push('お助けアイコン: ' + e.message); }
 
-  // レベル帯と時刻（付録）
-  const surroundOf = (c) => Math.max(c.start + c.approach * c.step, c.cornerAt) + 3 * c.step;
+  // レベル帯とペース（BRIEF5R）: ペースはどのレベルも同じ。囲みまで行く巡がレベル帯で決まる
   for (let L = 1; L <= 99; L++) {
-    const c = Lv.params(L).icons, want = L <= 33 ? ['early', 2000, 2000] : L <= 66 ? ['mid', 8000, 3000] : ['late', 15000, 4000];
-    if (!c || c.band !== want[0] || c.start !== want[1] || c.step !== want[2]) { errors.push(`お助けアイコン: L${L} のレベル帯・開始・間隔が付録と違う`); continue; }
-    const sur = surroundOf(c), firstCorner = Math.max(c.start + c.approach * c.step, c.cornerAt);
-    if (Hints.surroundAt(c) !== sur || Hints.cornerStart(c) !== firstCorner) errors.push(`お助けアイコン: L${L} の4隅の時刻の計算が食い違う`);
-    if (c.band === 'early' && (sur < 10000 || sur > 14000)) errors.push(`お助けアイコン: L${L}（前半）で4隅がそろうのが ${sur / 1000}秒（10〜14秒のはず）`);
-    if (c.band === 'mid' && sur < 30000) errors.push(`お助けアイコン: L${L}（中盤）で4隅がそろうのが ${sur / 1000}秒（30秒以降のはず）`);
-    if (c.band === 'late' && (firstCorner < 60000 || sur < 60000)) errors.push(`お助けアイコン: L${L}（後半）で4隅が60秒より前に出る`);
+    const c = Lv.params(L).icons, want = L <= 33 ? ['early', 2, 1] : L <= 66 ? ['mid', 5, 2] : ['late', 6, 3];
+    if (!c || c.band !== want[0] || c.approach !== want[1] || c.surroundFrom !== want[2]) { errors.push(`お助けアイコン: L${L} のレベル帯・近づきの数・囲みの巡が違う`); continue; }
+    if (c.start !== 1000 || c.step !== 1500 || c.hold !== 2000) errors.push(`お助けアイコン: L${L} のペースが固定（1秒・1.5秒ごと・2秒）でない`);
+    const sur = [1, 2, 3, 4].map((n) => Hints.surrounds(c, n));
+    const wantSur = [1, 2, 3, 4].map((n) => n >= want[2]);
+    if (sur.join() !== wantSur.join()) errors.push(`お助けアイコン: L${L} で囲みまで行く巡が違う（${sur.join()}）`);
   }
 
   // 置き方
@@ -271,6 +270,7 @@ let hintPlans = 0, hintIcons = 0;
   for (const T of world.prefs) {
     const adj = new Set(Hints.adjacent(world, T.id));
     const cases = [];
+    // プレイヤーが地方まで寄せて見ているとき（自動ズームと同じ範囲）
     for (const L of [1, 13, 25]) { const z = Lv.zoomView(world, T.id, Lv.params(L).zoom, mapW, mapH, zpad, fitS * 14); cases.push({ L, s: z.s, view: viewAt(z.s, z.c) }); }
     for (const L of [30, 50, 99]) cases.push({ L, s: fitS, view: viewAt(fitS, fitC) });
     cases.push({ L: 60, s: fitS * 2, view: viewAt(fitS * 2, T.center) }, { L: 99, s: fitS * 4, view: viewAt(fitS * 4, T.center) });
@@ -278,10 +278,15 @@ let hintPlans = 0, hintIcons = 0;
       const cfg = Lv.params(cs.L).icons;
       for (let k = 0; k < 3; k++) {
         const pl = Hints.plan(world, T.id, { s: cs.s, view: cs.view, approach: cfg.approach, rnd });
-        const list = Hints.timeline(cfg, pl);
+        const pass = k + 1; // 1〜3巡目
+        const tl = Hints.timeline(cfg, pl, pass), list = tl.icons;
         hintPlans++;
         hintIcons += list.length;
-        const tag = `${T.name} L${cs.L} ×${(cs.s / fitS).toFixed(1)}`;
+        const tag = `${T.name} L${cs.L} ×${(cs.s / fitS).toFixed(1)} ${pass}巡目`;
+        if (tl.surround !== (pass >= cfg.surroundFrom)) errors.push(`お助けアイコン: ${tag} で囲みまで行くかが違う`);
+        // 固定ペース: i 番目を 1 + 1.5i 秒に、最後のアイコンから2秒で次へ
+        if (!list.every((i, n) => i.at === cfg.start + n * cfg.step)) errors.push(`お助けアイコン: ${tag} で時刻が固定ペースでない`);
+        if (tl.until !== (list.length ? list[list.length - 1].at + cfg.hold : cfg.start)) errors.push(`お助けアイコン: ${tag} で次へ移る時刻が違う`);
         const ids = list.map((i) => i.id);
         if (ids.includes(T.id)) errors.push(`お助けアイコン: ${tag} で正解の県のアイコンを出す`);
         if (new Set(ids).size !== ids.length) errors.push(`お助けアイコン: ${tag} で同じ県のアイコンを2つ出す`);
@@ -297,21 +302,21 @@ let hintPlans = 0, hintIcons = 0;
         ap.forEach((i, n) => {
           if (adj.has(i.id)) errors.push(`お助けアイコン: ${tag} で近づきに正解に接する ${world.byId[i.id].name} を使う`);
           if (n && !(i.d < ap[n - 1].d)) errors.push(`お助けアイコン: ${tag} で近づきが遠い → 近いの順になっていない`);
-          if (i.at !== cfg.start + i.slot * cfg.step) errors.push(`お助けアイコン: ${tag} で近づきの時刻が違う`);
           const v = cs.view;
           if (i.x - i.r < v[0] - eps || i.x + i.r > v[2] + eps || i.y - i.r < v[1] - eps || i.y + i.r > v[3] + eps) errors.push(`お助けアイコン: ${tag} で近づきのアイコンが表示範囲から欠ける`);
         });
         if (co.length > 4 || new Set(co.map((i) => i.dir)).size !== co.length) errors.push(`お助けアイコン: ${tag} で4隅の数・向きが不正`);
         const tb = T.coreBox, cx = (tb[0] + tb[2]) / 2, cy = (tb[1] + tb[3]) / 2;
-        const first = Math.max(cfg.start + cfg.approach * cfg.step, cfg.cornerAt);
-        co.forEach((i, n) => {
+        if (!tl.surround && co.length) errors.push(`お助けアイコン: ${tag} で囲みまで行かない巡なのに4隅を出す`);
+        if (tl.surround && pl.corners.length && co.length !== pl.corners.length) errors.push(`お助けアイコン: ${tag} で4隅を全部出さない`);
+        if (list.findIndex((i) => i.kind === 'corner') >= 0 && list.findIndex((i) => i.kind === 'corner') < ap.length) errors.push(`お助けアイコン: ${tag} で4隅が近づきより先に出る`);
+        co.forEach((i) => {
           const sx = i.dir.includes('e') ? 1 : -1, sy = i.dir.includes('s') ? 1 : -1;
           if ((i.x - cx) * sx < -eps || (i.y - cy) * sy < -eps) errors.push(`お助けアイコン: ${tag} で ${i.dir} の隅のアイコンがその隅の側にない`);
-          if (i.at !== first + (4 - co.length + n) * cfg.step) errors.push(`お助けアイコン: ${tag} で4隅の時刻が違う`);
         });
-        // 正解に接する県のアイコンは4隅としてだけ、4隅の時刻（後半は60秒）から出る
-        list.forEach((i) => { if (adj.has(i.id) && i.at < first) errors.push(`お助けアイコン: ${tag} で接する県 ${world.byId[i.id].name} が4隅より前に出る`); });
-        if (cs.L === 50 && k === 0) cornersAtFit[T.id] = co;
+        // 正解に接する県のアイコンは4隅としてだけ出る（囲みまで行かない巡では出ない = 囲みの一歩手前で止まる）
+        list.forEach((i) => { if (adj.has(i.id) && i.kind !== 'corner') errors.push(`お助けアイコン: ${tag} で接する県 ${world.byId[i.id].name} が4隅より前に出る`); });
+        if (cs.L === 50 && pass === 2) cornersAtFit[T.id] = co;
         if (cs.L === 1 && k === 0) cornersAtFit['z' + T.id] = co;
       }
     }
@@ -356,7 +361,7 @@ const totalChecks = r.rows.reduce((s, x) => s + x.checks, 0);
 console.log(`features=${feats.length} points=${points} prefs=${r.count} judgeChecks=${totalChecks} scales=${scales.map((s) => s.toFixed(1)).join(',')}`);
 console.table(lvRows);
 console.table(hintRows);
-console.log(`hint icons: plans=${hintPlans} icons=${hintIcons} (47県 × 8表示 × 3通り)`);
+console.log(`hint icons: plans=${hintPlans} icons=${hintIcons} (47県 × 8表示 × 1〜3巡目)`);
 console.log(`kana: ${kanaRows.map((x) => x.id + x.kana).join(' ')}`);
 console.log(`hooks: files=${hookFiles.length} (${(hookBytes / 1024 / 1024).toFixed(1)}MB) manifest=${hookRows.length} CC0=${hookRows.filter((x) => x.license === 'CC0').length} CC-BY=${hookRows.filter((x) => x.license === 'CC-BY').map((x) => x.pref).join('・')}`);
 if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
@@ -366,4 +371,4 @@ if (errors.length) {
   errors.forEach((e) => console.error(' - ' + e));
   process.exit(1);
 }
-console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・時刻）・県名のひらがな（BRIEF6 の表）を確認しました');
+console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・自動提示のペースと囲みの巡）・県名のひらがな（BRIEF6 の表）を確認しました');
