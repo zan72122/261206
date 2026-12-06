@@ -514,9 +514,11 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
     const audioBase = root + 'audio/', hookBase = root + 'hooks/';
     // 音フック（BRIEF4）: hooks/ の {order2桁}_{ISO}.mp3（実際にあるファイル）。上の「ひらがな ON/OFF」でカナダを動かさずに離すのはタップなので、カナダの音フックが鳴る
     const isHook = (src) => src.startsWith(hookBase) && /^\d{2}_[A-Z]{3}\.mp3$/.test(src.slice(hookBase.length)) && HOOK_NAMES.has(src.slice(hookBase.length));
-    const bad = snd.plays.filter((p) => !(p.src === 'silent' || isHook(p.src) || (p.src.startsWith(audioBase) && VOICE_NAMES.has(decodeURIComponent(p.src.slice(audioBase.length))))));
+    // はまったときのカチッ（BRIEF7）: audio/snap.mp3（声の一覧の外の素材。細かい確認は tools/e2e-snap.cjs）
+    const isSnap = (src) => src === audioBase + 'snap.mp3';
+    const bad = snd.plays.filter((p) => !(p.src === 'silent' || isHook(p.src) || isSnap(p.src) || (p.src.startsWith(audioBase) && VOICE_NAMES.has(decodeURIComponent(p.src.slice(audioBase.length))))));
     check(snd.webAudio === 0, 'Web Audio・読み上げは使わない');
-    check(snd.plays.length > 0 && bad.length === 0, `鳴らすのは audio/ の一覧にある MP3・hooks/ の音フック（と解錠用の無音）だけ（再生 ${snd.plays.length} 回、うち音フック ${snd.plays.filter((p) => isHook(p.src)).length} 回）` + (bad.length ? ': ' + bad.map((p) => p.src).join(', ') : ''));
+    check(snd.plays.length > 0 && bad.length === 0, `鳴らすのは audio/ の一覧にある MP3・hooks/ の音フック・はまったときのカチッ audio/snap.mp3（と解錠用の無音）だけ（再生 ${snd.plays.length} 回、うち音フック ${snd.plays.filter((p) => isHook(p.src)).length} 回・カチッ ${snd.plays.filter((p) => isSnap(p.src)).length} 回）` + (bad.length ? ': ' + bad.map((p) => p.src).join(', ') : ''));
     check(snd.first != null && snd.plays.length > 0 && snd.plays[0].t >= snd.first, '音はユーザーが最初に触った後にだけ鳴らす');
     // 最後にはめた国（最後の回は右から並べるので order 37）だけは placed の代わりに完成の音
     const holdIds = snd.log.filter((e) => e.kind === 'hold').map((e) => e.id);
