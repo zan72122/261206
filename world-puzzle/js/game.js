@@ -10,9 +10,12 @@
  * 形状・最低サイズ化・吸着判定は geo.js（WorldGeo）、国名のひらがな帯は kana.js（WorldKana）。
  *
  * 地図の重ね順（最低サイズ化で拡大した国が隣国に重なるため）:
- *   1. 対象外の国（グレー）、日本（最初から置いてある土台。緑）、はまった実寸の対象国（緑）
- *   2. 最低サイズ化で拡大した対象国（グレー／はまったら緑）… 1 より手前（拡大した型・ピースが隣国に隠れない）
- *   3. まだはまっていない実寸の対象国（グレー）… 2 より手前（いま出題中の国の型が、拡大した小さい国に欠けて見えない）
+ *   1. 対象外の国（グレー）
+ *   2. まだはまっていない、最低サイズ化で拡大した対象国（グレー）… 対象外の国と海の上では拡大した型が見える
+ *   3. 実寸の対象国（グレー／はまったら緑）と日本（最初から置いてある土台。緑）… 拡大した小さい国の型より手前。
+ *      出題中の国の型も、はめた国も、拡大した小さい国に欠けて見えることはない
+ *   4. はまった、最低サイズ化で拡大した対象国（緑）… ピースは土台より手前（隣国に重なってよい。BRIEF 仕様9）
+ *   土台の見た目が変わるのは、はまった国が緑になる（拡大した国は手前に出る）ときだけ。ほかの国の場所を知らせる変化はない。
  *   どの層も国ごとに塗ってから国境線を引く。持っているピースは #fx に描くので常に地図より手前。
  *
  * トレイとピースの大きさ（BRIEF 仕様8）:
@@ -60,6 +63,7 @@
   var REST_MS = 120;         // 操作がこの時間止まったら地図をくっきり描き直す
   var STALE_MS = 100;        // 操作中に描き直すときの最短間隔
   var STALE_K = [0.8, 1.3];  // 描いたときとの拡大率の比がこの範囲を外れたら描き直す
+  // パン・ピンチの途中で描き直すときは、解像度を下げて（1 CSS px = 1 画素）軽く描く。指を止めたらくっきり描き直す
 
   var stage = document.getElementById('stage');
   var mapCanvas = document.getElementById('map');
@@ -73,7 +77,7 @@
   var world = null;
   var L = { W: 0, H: 0, dpr: 1, M: 0, mapH: 0, trayTop: 0, trayH: 0, lineH: 6, barH: 12, bodyTop: 0, bodyH: 0, approach: 160 };
   var view = { s: 1, tx: 0, ty: 0, fitS: 0 };
-  var mapR = { s: 0, tx: 0, ty: 0, at: 0, transform: '' }; // 地図キャンバスを描いたときの view
+  var mapR = { s: 0, tx: 0, ty: 0, q: 1, at: 0, transform: '' }; // 地図キャンバスを描いたときの view と解像度（q = 1 でくっきり）
   var game = { order: [], next: 0, batch: [], placed: 0, done: false, dealAt: 0, dealt: [] };
   var active = null;     // 持っている／動いているピース
   var viewAnim = null;   // 完成時に全体表示へ戻す動き
@@ -454,13 +458,14 @@
   }
 
   function mapTransformOf(v) {
-    // 地図キャンバス上の点を、描いたときの view から v へ写す（transform-origin は左上）
+    // 地図キャンバス上の点を、描いたときの view から v へ写す（transform-origin は左上）。
+    // k: 描いたときとの拡大率の比。css: CSS の scale（解像度を下げて描いたときは、キャンバスの左上 q 倍の範囲に描いてあるので 1/q 倍）
     var k = v.s / mapR.s;
-    return { k: k, x: v.tx - k * mapR.tx - k * L.M + L.M, y: v.ty - k * mapR.ty - k * L.M + L.M };
+    return { k: k, css: k / mapR.q, x: v.tx - k * mapR.tx - k * L.M + L.M, y: v.ty - k * mapR.ty - k * L.M + L.M };
   }
 
   function mapIsCurrent() {
-    return mapR.s === view.s && mapR.tx === view.tx && mapR.ty === view.ty;
+    return mapR.s === view.s && mapR.tx === view.tx && mapR.ty === view.ty && mapR.q === 1;
   }
 
   // 描いてある地図を CSS transform で動かすだけでは足りないか（拡大率の差が大きい・端が欠ける）
@@ -472,6 +477,10 @@
     return left > 0.5 || top > 0.5 || left + T.k * (L.W + 2 * L.M) < L.W - 0.5 || top + T.k * (L.mapH + 2 * L.M) < L.mapH - 0.5;
   }
 
+  function lowQ() {
+    return L.dpr >= 1.5 ? 1 / L.dpr : 1;
+  }
+
   function setMapTransform(css) {
     if (mapR.transform !== css) {
       mapCanvas.style.transform = css;
@@ -481,62 +490,64 @@
 
   function applyMapTransform() {
     var T = mapTransformOf(view);
-    setMapTransform(T.k === 1 && T.x === 0 && T.y === 0 ? '' : 'translate(' + T.x + 'px,' + T.y + 'px) scale(' + T.k + ')');
+    setMapTransform(T.css === 1 && T.x === 0 && T.y === 0 ? '' : 'translate(' + T.x + 'px,' + T.y + 'px) scale(' + T.css + ')');
   }
 
-  // 地図の層（上の「重ね順」）: 1 = 土台、2 = 拡大した対象国、3 = まだはまっていない実寸の対象国
+  // 地図の層（上の「重ね順」）: 1 = 対象外の国、2 = はまる前の拡大国、3 = 実寸の対象国と日本、4 = はまった拡大国
   function layerOf(c) {
+    if (c.isJapan) return 3;
     if (!c.isTarget) return 1;
-    if (c.mag > 1) return 2;
-    return c.placed ? 1 : 3;
+    if (c.mag > 1) return c.placed ? 4 : 2;
+    return 3;
   }
 
   function fillOf(c) {
     return c.placed ? COLORS.placed : COLORS.land;
   }
 
-  // 地図全体を v の位置で描く
-  function renderMap(v) {
-    var c = mctx, d = L.dpr, s = v.s, M = L.M, cw = L.W + 2 * M, ch = L.mapH + 2 * M;
-    c.setTransform(d, 0, 0, d, 0, 0);
+  // 地図全体を v の位置で描く。q < 1 なら解像度を下げてキャンバスの左上 q 倍の範囲に描く（パン・ピンチの途中用）
+  function renderMap(v, q) {
+    q = q || 1;
+    var c = mctx, d = L.dpr * q, s = v.s, M = L.M, cw = L.W + 2 * M, ch = L.mapH + 2 * M;
+    c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
     c.fillStyle = COLORS.sea;
     c.fillRect(0, 0, cw, ch);
     var x0 = (-M - v.tx) / s, y0 = (-M - v.ty) / s, x1 = (L.W + M - v.tx) / s, y1 = (L.mapH + M - v.ty) / s;
-    var layers = [[], [], []];
+    var layers = [[], [], [], []];
     world.countries.forEach(function (p) {
       var b = p.mag > 1 ? Geo.dispBox(p, true) : p.box;
       if (b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1) layers[layerOf(p) - 1].push(p);
     });
     var lw = borderPx(s);
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
+    c.lineJoin = 'bevel'; // 細い線では見た目は round と同じで、描くのが速い
+    c.lineCap = 'butt';
     c.strokeStyle = COLORS.border;
-    // 1. 土台（対象外の国・日本・はまった実寸の国）: 全部塗ってから国境線
-    c.setTransform(d * s, 0, 0, d * s, d * (v.tx + M), d * (v.ty + M));
-    layers[0].forEach(function (p) {
-      c.fillStyle = fillOf(p);
-      c.fill(p.pathAll, 'evenodd');
-    });
-    c.lineWidth = lw / s;
-    layers[0].forEach(function (p) { c.stroke(p.pathAll); });
-    // 2. 最低サイズ化で拡大した対象国（中心を基準に mag 倍）
-    layers[1].forEach(function (p) {
-      var k = s * p.mag, cx = p.center[0], cy = p.center[1];
-      c.setTransform(d * k, 0, 0, d * k, d * (v.tx + M + cx * (s - k)), d * (v.ty + M + cy * (s - k)));
-      c.fillStyle = fillOf(p);
-      c.fill(p.pathAll, 'evenodd');
-      c.lineWidth = lw / k;
-      c.stroke(p.pathAll);
-    });
-    // 3. まだはまっていない実寸の対象国
-    c.setTransform(d * s, 0, 0, d * s, d * (v.tx + M), d * (v.ty + M));
-    layers[2].forEach(function (p) {
-      c.fillStyle = fillOf(p);
-      c.fill(p.pathAll, 'evenodd');
-    });
-    c.lineWidth = lw / s;
-    layers[2].forEach(function (p) { c.stroke(p.pathAll); });
-    mapR.s = v.s; mapR.tx = v.tx; mapR.ty = v.ty; mapR.at = now();
+    // 実寸の層（1・3）: 全部塗ってから国境線
+    function plain(list) {
+      c.setTransform(d * s, 0, 0, d * s, d * (v.tx + M), d * (v.ty + M));
+      list.forEach(function (p) {
+        c.fillStyle = fillOf(p);
+        c.fill(p.pathAll, 'evenodd');
+      });
+      c.lineWidth = lw / s;
+      list.forEach(function (p) { c.stroke(p.pathAll); });
+    }
+    // 拡大した国の層（2・4）: 中心を基準に mag 倍して、国ごとに塗って国境線
+    function magnified(list) {
+      list.forEach(function (p) {
+        var k = s * p.mag, cx = p.center[0], cy = p.center[1];
+        c.setTransform(d * k, 0, 0, d * k, d * (v.tx + M + cx * (s - k)), d * (v.ty + M + cy * (s - k)));
+        c.fillStyle = fillOf(p);
+        c.fill(p.pathAll, 'evenodd');
+        c.lineWidth = lw / k;
+        c.stroke(p.pathAll);
+      });
+    }
+    plain(layers[0]);
+    magnified(layers[1]);
+    plain(layers[2]);
+    magnified(layers[3]);
+    mapR.s = v.s; mapR.tx = v.tx; mapR.ty = v.ty; mapR.q = q; mapR.at = now();
     mapForce = false;
     applyMapTransform();
   }
@@ -545,7 +556,7 @@
   function updateMap(t) {
     if (viewAnim) {
       // 完成時の動き: 最終位置（全体表示）を先に描いておき、そこへ transform で寄せる
-      if (!viewAnim.rendered || mapForce) { renderMap(viewAnim.fit); viewAnim.rendered = true; }
+      if (!viewAnim.rendered || mapForce) { renderMap(viewAnim.fit, 1); viewAnim.rendered = true; }
       applyMapTransform();
       return false;
     }
@@ -554,10 +565,16 @@
       return false;
     }
     var moving = t - lastInputAt < REST_MS;
-    if (!moving || mapForce || (mapIsStale() && t - mapR.at >= STALE_MS)) {
-      renderMap(view);
-      return moving; // 動いている途中で描いたなら、止まったときにもう一度くっきり描く
+    if (!moving) {
+      renderMap(view, 1);
+      return false;
     }
+    if (mapForce || (mapIsStale() && t - mapR.at >= STALE_MS)) {
+      renderMap(view, lowQ()); // 動いている途中は軽く描き、止まったときにくっきり描き直す
+    } else {
+      applyMapTransform();
+    }
+    return true;
     applyMapTransform();
     return true; // 動きが止まったら描き直す
   }
@@ -959,7 +976,7 @@
         schedule();
         return Object.assign({}, view);
       },
-      mapState: function () { return { current: mapIsCurrent(), transform: mapR.transform, rendered: { s: mapR.s, tx: mapR.tx, ty: mapR.ty } }; },
+      mapState: function () { return { current: mapIsCurrent(), transform: mapR.transform, rendered: { s: mapR.s, tx: mapR.tx, ty: mapR.ty, q: mapR.q } }; },
       trayPieces: function () {
         var t = now();
         return game.batch.map(function (it) {
@@ -974,12 +991,36 @@
         });
       },
       target: targetInfo,
+      // 経緯度の画面位置
+      screenOf: function (lon, lat) { var p = Geo.project(lon, lat); var sc = toScreen(p[0], p[1]); return { x: sc[0], y: sc[1] }; },
       fingerFor: function (x, y) { return active && active.phase === 'held' ? fingerFor(x, y, now() + LIFT_MS) : null; },
       // 持っているピースの今の姿勢（倍率がトレイの均一表示〜地図の実寸のどこにいるか）
       held: function () {
         if (!active) return null;
         var pose = active.phase === 'held' ? heldPose(now()) : active.pose;
         return { order: active.country.order, phase: active.phase, x: pose.x, y: pose.y, s: pose.s, wrap: pose.wrap, trayS: active.it.ts, mapS: view.s * active.country.mag, approach: active.phase === 'held' ? approachOf(active) : null };
+      },
+      // 国（iso）の内部の確かな1点の画面位置（最低サイズ化した国は拡大後）。wrapped なら反対の端のポリゴンのうち最大のもの
+      insidePoint: function (iso, wrapped) {
+        var c = world.byIso[iso];
+        var list = wrapped ? c.parts.filter(function (x) { return c.core.indexOf(x) < 0; }) : c.parts;
+        var part = list.reduce(function (m, x) { return !m || x.area > m.area ? x : m; }, null);
+        if (!part) return null;
+        var r = part.rings[0], n = r.length / 2, best = null;
+        [0.5, 0.4, 0.6, 0.3, 0.7, 0.45, 0.55].forEach(function (f) {
+          var y = part.box[1] + (part.box[3] - part.box[1]) * f, xs = [];
+          for (var i = 0, j = n - 1; i < n; j = i++) {
+            var y0 = r[2 * j + 1], y1 = r[2 * i + 1];
+            if ((y0 <= y) !== (y1 <= y)) xs.push(r[2 * j] + ((y - y0) / (y1 - y0)) * (r[2 * i] - r[2 * j]));
+          }
+          xs.sort(function (a, b) { return a - b; });
+          for (var k = 0; k + 1 < xs.length; k += 2) {
+            if (!best || xs[k + 1] - xs[k] > best.w) best = { w: xs[k + 1] - xs[k], x: (xs[k] + xs[k + 1]) / 2, y: y };
+          }
+        });
+        var m = c.mag, px = c.center[0] + (best.x - c.center[0]) * m, py = c.center[1] + (best.y - c.center[1]) * m;
+        var sc = toScreen(px, py);
+        return { x: sc[0], y: sc[1], wPx: best.w * m * view.s };
       },
       // 地図の反対の端に分かれたポリゴン（±180度）の重心の画面位置と大きさ[px]
       wrappedParts: function (order) {
@@ -1015,13 +1056,17 @@
       confettiCount: function () { return confettiCount; },
       // 描画の負荷計測[ms/回]。ブラウザは描画命令を溜めて後で描くことがあるので、1px 読み出して毎回描き切らせる。
       //   mapFull … 地図を全部描き直す（指を止めた／離したとき、国がはまったとき）
+      //   mapLow  … パン・ピンチの途中で描いてある範囲が足りなくなったときの軽い描き直し（解像度を下げる）
       //   mapMove … パン・ピンチ中の1フレーム（CSS transform の更新のみ）
       //   piece   … ピース（ロシア）を持って動かす1フレーム（#fx の前回範囲を消して描く）
       benchmark: function (n) {
         n = n || 30;
         var t0 = now();
-        for (var i = 0; i < n; i++) { renderMap(view); mctx.getImageData(0, 0, 1, 1); }
+        for (var i = 0; i < n; i++) { renderMap(view, 1); mctx.getImageData(0, 0, 1, 1); }
         var mapFull = (now() - t0) / n;
+        var tl = now();
+        for (var il = 0; il < n; il++) { renderMap(view, lowQ()); mctx.getImageData(0, 0, 1, 1); }
+        var mapLow = (now() - tl) / n;
         var t1 = now(), v0 = Object.assign({}, view);
         for (var j = 0; j < n; j++) { view.tx = v0.tx + (j % 10); applyMapTransform(); mapCanvas.getBoundingClientRect(); }
         var mapMove = (now() - t1) / n;
@@ -1038,9 +1083,9 @@
         var piece = (now() - t2) / n;
         active = saved;
         drawFx(now());
-        renderMap(view);
+        renderMap(view, 1);
         schedule();
-        return { mapFull: mapFull, mapMove: mapMove, piece: piece };
+        return { mapFull: mapFull, mapLow: mapLow, mapMove: mapMove, piece: piece };
       }
     }
   };
