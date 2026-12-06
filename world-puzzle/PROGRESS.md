@@ -25,6 +25,8 @@
 | 2026-12-06 | BRIEF7（はまる感触: カチッ音＋吸着アニメーション＋一瞬の光）: `js/voice.js`（カチッの鳴らし方・待たせ方・音量）・`js/game.js`（吸い込まれる・沈んで戻る・光・検証用の記録）。素材 `audio/snap.mp3` はむぎが配置済み（変更していない） | 実装済み（下の「BRIEF7」節） |
 | 2026-12-06 | BRIEF7 の検証: `verify.mjs` に「12. はまる感触」と snap.mp3 の別枠、`e2e-voice.cjs`・`e2e-hook.cjs`・`e2e.cjs` を音の順番の変更に合わせて最小限更新、`tools/e2e-snap.cjs` を新規作成 | スクリプトは作成済み・**実行済み（むぎ側）: verify OK・e2e-snap 全OK・e2e-voice/e2e-level/e2e-hook/e2e-icon 全OK・e2e は既知の性能NG1件のみ**（このセッションでは verify も e2e も実行していない） |
 | 2026-12-06 | e2e-snap NG 8件（すべて観点 accel）の切り分け: 原因はテストの判定（到達区間の平均速度を単調増加の列に入れていた）。実装は変更せず、`e2e-snap.cjs` の accel 判定だけを直した | 修正済み・**再実行は未実行**（このセッションでも node の実行が承認待ちで止まったため。下の「BRIEF7 の検証結果」の追記） |
+| 2026-12-06 | BRIEF8（やさしいモード 2歳向け）: `js/difficulty.js`（easyParams）・`js/geo.js`（吸着の倍率）・`js/game.js`（切り替え・強い吸着・正解の光）・`js/level.js`（Lv ボタンの長押し・「やさしい」表示）・`index.html`（桃色の表示・表の案内） | 実装済み（下の「BRIEF8」節） |
+| 2026-12-06 | BRIEF8 の検証: `verify.mjs` に「13. やさしいモード」を追記、`tools/e2e-easy.cjs` を新規作成（既存の E2E は変更なし） | スクリプトは作成済み・**実行済み（むぎ側）: verify OK・e2e-easy 全OK・e2e-voice/e2e-level/e2e-hook/e2e-icon/e2e-snap 全OK・e2e は既知の性能NG1件のみ**（このセッションでは verify・e2e とも実行していない） |
 
 公開: https://zan72122.github.io/261206/world-puzzle/ （ルートは https://zan72122.github.io/261206/ ）。
 main 82c8d27 の「pages build and deployment」は build・deploy とも成功し、github-pages 環境へのデプロイ状態は success
@@ -67,6 +69,7 @@ BRIEF には「ルート index.html を変更しない」とあるが、依頼�
 - `hint_icons/contact_sheet.html` … 38枚を 48×48px（地図の陸・海・白の3通りの背景）と 30px（地図での最小）で並べた確認用シート
 - `tools/e2e-icon.cjs` … お助けアイコンの自動提示の検証（Playwright。HTTP 配信・ページの時計を早送り）
 - `tools/e2e-snap.cjs` … はまる感触（BRIEF7）の検証（Playwright。file://・実時間。動きと光は `game.js` が描いたフレームごとに残す記録 `debug.snapTrace` で判定）
+- `tools/e2e-easy.cjs` … やさしいモード（BRIEF8）の検証（Playwright。file://。長押しの入口・介助がレベル1相当・正解の光・強い吸着・レベルとは独立・表・世界版の差分・画面の大きさ）
 
 ## 実装メモ（BRIEF の各仕様をどう実装したか）
 
@@ -910,3 +913,135 @@ NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace
   ```
   見方: accel がまだ NG なら、到達区間の内訳を見る。「着くまで」の速さが前の区間より遅いなら実装の終わり方（減速）の問題、「着くまで」の時間が負なら
   170ms で着いていない問題。途中の区間の列が下がっているなら、表示が動いた・フレームの記録がずれたなど別の原因なので、その行の数列を見て切り分ける。
+
+## BRIEF8（やさしいモード: 2歳向け・レベルとは独立）
+
+仕様は [BRIEF8.md](BRIEF8.md)（都道府県版 pref-puzzle の BRIEF8 と同一仕様の世界版。「レベル1相当」は世界版 BRIEF3 の L1 設定そのまま）。
+基本の遊び（BRIEF）・音声（BRIEF2）・難易度（BRIEF3）・音フック（BRIEF4）・お助けアイコン（BRIEF5/5R）・はまる感触（BRIEF7）・ひらがな表示は、
+やさしいモードを使わない限り今までと同じ動き（通常の吸着の範囲・レベルの値・出題順・保存は変えていない）。固定UIは音声・「あ」・Lv の3個のまま
+（Lv ボタンの長押しで兼用）、外部リソースなし。`world-puzzle/` の外（ルート index.html・`pref-puzzle/` など）は変更していない
+（`pref-puzzle/` は BRIEF8 の実装方式を合わせるために `js/game.js`・`js/level.js`・`js/difficulty.js`・`index.html`・`tools/e2e-easy.cjs` を読んだだけ）。
+
+### 実装（BRIEF8 の各仕様）
+
+- **仕様1 独立モード**: `game.js` の `easy`（ON/OFF。localStorage の `world-puzzle-easy` に '1'/'0' で保存。レベルの `world-puzzle-level` とは別）。
+  モード中も `lv.round`・`lv.saved`・保存してあるレベルはそのまま。やさしいモードで遊んだ回（`game.easyRound`。途中で ON にした回も）は、
+  完成してもレベルを上げず、保存も予約（「続ける」の pending）も変えない（`complete`）。完成したときの Lv の数字のふくらみも出さない。
+  開き直してもやさしいモードは続く（都道府県版と同じ）。
+- **仕様2 入口**: `level.js`。Lv ボタンを 0.8秒（`LONG_MS`）押し続けると ON/OFF。押している間はボタンが外側から桃色に塗られていき、塗り終わると切り替わる
+  （指が 16px を超えて動いた・離した・ウィンドウを離れたらやめる。Android の長押しの contextmenu → pointercancel では続ける）。長押しで切り替えたときは、
+  指を離しても表は開かない。短く押すと今まで通り表が開く。表を開いている間は長押ししない。
+  モード中のボタン: 桃色（`#ff7aa2`）に白い文字で「やさしい」（Lv と数字は隠す）。aria-label は「やさしいモード（長押しで終わる）」。
+  表: モード中は上に「やさしいモード」の枠と「やさしいモードで最初から」（保存してあるレベルのまま、やさしいモードの新しい回）。
+  数字を選ぶと、やさしいモードを終えてそのレベルで始める。ふだんは表の下に「Lv ボタンを長押しすると、やさしいモード（2歳向け: …）」と小さく出す
+  （表の幅は広げない。クレジットと同じ `width: 0; min-width: 100%`）。ボタンの中身は `index.html` に空の `<span class="easy-label">` を足しただけ
+  （ふだんは表示されず、ボタンの文字は「Lv1」のまま）。幅の広い「やさしい」ボタンと国名の帯は、kana.js の既存の置き直し（ボタンの中身が変わると帯を下げる）で重ならない。
+- **仕様3 正解部位の光**: `game.js` の `targetGlowState`・`drawTargetGlow`（都道府県版と同じ値 `EASY_GLOW`）。ドラッグ中（タップではない）に、
+  持っているピースの中心と正解の位置の画面上の距離 d で強さ k を決める: d ≥ r0 で光なし → 近づくほど濃い黄色（`#ffd84d`、塗り 0〜0.8）と
+  太い橙色のふち（`#ff9f1a`、2〜7px）→ d ≤ r1（離せばはまる距離 = やさしいモードの吸着の範囲）でいちばん強く、0.7秒周期でゆっくり脈打つ
+  （指を止めていても描き続ける）。r0 = max(3 × r1, 地図の短辺 × 0.3)。#fx に、持っているピースより下に描く。離すと消える。
+- **仕様4 強い吸着**: 吸着の範囲を通常の **2.75 倍**（`difficulty.js` の `EASY.snap`。BRIEF8 の目安 2.5〜3倍の中間、都道府県版と同じ値）。
+  `geo.js` の `snapTolerance`・`isSnap` に倍率の引数を足した（省略時は 1 で、通常の範囲・判定・`selfTest` は今までと同じ）。
+  `release` はモード中だけ倍率を渡す。正解の近くなら、ピースの中心が少しトレイにかかって離してもはまる（都道府県版と同じ）。
+  倍率は頭打ち（隣の国までの距離の 0.75 倍など）を掛けた後の範囲に掛けるので、通常の頭打ちは超える（2歳向けに「近くで離せばはまる」を優先。都道府県版と同じ）。
+- **仕様5 その他の介助（レベル1相当 = 世界版 BRIEF3 の L1 設定そのまま）**: `difficulty.js` の `easyParams()` = `params(1)` に `easy: true`・`snap: 2.75` を足したもの。
+  - 自動ズーム: L1 の段階 0 = その国の地域（10地域区分）の bbox。選択が終われば選択前の表示に戻し、ズーム中に手動でパン／ピンチしたら、その回の
+    自動ズームと復元はやめる（BRIEF3 の既存の動き。変えていない）。
+  - トレイ: 8個ずつ。出題順は BRIEF.md の固定順（`makeOrder(EASY.base)` = order 1〜40）。
+  - 境界線: 常時表示（L1 の 'always'）。
+  - お助けアイコン: 前半帯（毎回の提示で4隅の囲みまで）。ペースは今まで通り。
+  - ヒントの光（半球）: 使わない（L1 の glow は null）。ヒントの光の期間（L26–40）のレベルを保存していても、モード中は光らず自動ズームする。
+  - 音声・ひらがな・お助けアイコンの自動提示・音フック・はまる感触は通常通り。
+- **世界版での注意（むぎ設計）**:
+  - 最低サイズ化で拡大した国: 光は地図の型と同じ変換（中心を基準に mag 倍、`setShapeTransform`）で拡大後の表示の形に描き、光の距離 r1 も
+    離したときの判定も、同じ `Geo.snapTolerance`（拡大後の大きさ `dispSize` が基準。通常の吸着と同じ）× 2.75 で決める。
+  - 複数ポリゴンの国: 光は国の全ポリゴン（`pathAll`。±180度で反対の端に分かれたロシアのチュクチ・アメリカのアリューシャン西部・
+    ニュージーランドのチャタムも）を1回で塗る。
+  - ロシアのような大きい国も、範囲を絞らずに全体を光らせる（むぎ決定どおり）。
+  - OFF に戻すと、介助は全て今の回のレベルの設定に戻る（`paramsNow`）。
+- **切り替えたときの回の扱い**（都道府県版と同じ）: 1か国もはめていない・完成した後なら、その場で新しい回を保存してあるレベルのまま始める
+  （ON ならやさしいモードの回、OFF なら保存してあるレベルの回）。途中なら、はめた国といま出ているトレイはそのままで、介助（ズーム・境界線・
+  アイコン・吸着・正解の光）をその場で切り替える。持っているピースはトレイに戻す（自動ズームも戻す）。
+- 描く場所: #fx（ヒントの光より上、はまる感触の戻り・光より下、持っているピースより下）。`drawFx` には「hint」の文字を入れていない（verify 11 の静的チェック）。
+- 検証用 API: `WorldPuzzle.isEasy()`・`setEasy(on, restart)`、`level()` に `easy`・`easyRound`、`debug.easyGlow()`（最後に描いたフレームの
+  d・r0・r1・k・ready・alpha）、`debug.traceEasyGlow(spec)`（光を塗った直後・ピースを描く前に #fx の画素を読む点と横1列。BRIEF7 の `readProbe` を使う。
+  ふだんは null で読まない）、`debug.target()` に `easyTolPx`・`nowTolPx`、`debug.held()` に `box`（ピースの主要部の画面上の範囲）。
+
+### むぎ側で決めた細部（BRIEF8 に書かれていない所）
+
+- **吸着の倍率 2.75 倍**: 目安 2.5〜3倍の中間で、都道府県版と同じ（依頼の「約2.75倍」どおり）。`difficulty.js` の `EASY.snap` 1か所で変えられる。
+- **光の強さ・色・脈打ち**: 都道府県版の値をそのまま使った（`EASY_GLOW`）。世界版で見て決めた値ではない（このセッションでは画面を見ていない）。
+- **途中で切り替えたときの、まだ配っていない国**: 都道府県版は出題順をそのまま残すが、世界版では BRIEF8 の「やさしいモード中は、現在のレベルに関わらず …
+  トレイ: 顔ぶれと並びは最易」に合わせて、まだ配っていない国だけを切り替えた側の出題順に並べ直す（ON = 固定順、OFF = 今の回のレベルの出題順を
+  作り直して残りの国だけ取り出す）。トレイの数も次に配るトレイから切り替えた側にする（いま出ているトレイは崩さない）。
+  理由: 途中で ON にしたとき、レベル70 のランダム・4個のトレイが最後まで続くと「最易」にならないため。
+- **やさしいモードの保存**: ON/OFF は開き直しても続く（都道府県版と同じ。親が一度 ON にすれば、子どもが遊ぶたびに入れ直さなくてよい）。
+- 気づいた点（変えていない）: 正解の光は #fx（お助けアイコンの層 #hint より上）に描くので、持っている国の上に別のピースのお助けアイコンが出ているときは、
+  光の黄色がアイコンに重なる（アイコンは透けて見える）。都道府県版はアイコンも #fx に描いていて、光の上にアイコンが来る。
+  世界版でアイコンを光より上にするには #hint の描き方（BRIEF5R の時刻の検証に関わる所）を変える必要があるので、今回はしていない。実機で気になるか見てほしい。
+
+### 検証方法（BRIEF8 後）
+
+```bash
+node world-puzzle/tools/verify.mjs
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e-easy.cjs /tmp/world-easy
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e.cjs /tmp/world-e2e
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e-level.cjs /tmp/world-level
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e-hook.cjs /tmp/world-hook
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e-voice.cjs /tmp/world-voice
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e-icon.cjs /tmp/world-icon
+NODE_PATH=~/workspace/wp-tools/node_modules PLAYWRIGHT_BROWSERS_PATH=~/workspace/wp-tools/browsers node world-puzzle/tools/e2e-snap.cjs /tmp/world-snap
+```
+
+`game.js`・`level.js`・`geo.js`・`difficulty.js`・`index.html` を変えたので、既存の E2E 6本も全部通す（既存の仕様を壊していないことの確認。既存のスクリプトは変更していない）。
+
+- `verify.mjs`（追記「13. やさしいモード」。既存の 1〜12 は変更していない）:
+  - `easyParams()` がレベル1（BRIEF3 の L1 設定）と level・zoom・glow・fixed・batch・bias・border・phase・icons で同じで、easy と吸着の倍率（2.5〜3）を足しただけ。
+    自動ズームは段階 0（地域）・光なし・トレイ8・固定順・境界線は常時・アイコンは前半帯（1巡目から囲み）。`makeOrder(EASY.base)` が order 1〜40。
+    通常のレベル1〜99 の値に easy・snap が混ざっていない。
+  - `geo.js`: iPad 横の全体表示〜最大拡大の6倍率 × 全40か国で、倍率つきの範囲がちょうど 2.75 倍・倍率を省くと今までと同じ範囲。8方向で
+    通常の範囲の 2.5 倍ずれてもはまり、やさしいモードの範囲の 1.05 倍でははまらない。倍率なしでは 2.5 倍ずれるとはまらない。拡大した国の基準が拡大後の大きさ。
+  - `game.js`（静的）: 保存先が別、`complete` はやさしいモードの回ではレベルを保存しない、`paramsNow`、`startRound` の介助・出題順・easyRound、
+    `release` の倍率、`targetGlowState` が判定と同じ `snapTolerance`、`drawTargetGlow` が全ポリゴンを拡大後の形で（clipMap・setShapeTransform・pathAll）、
+    `drawFx` でドラッグ中だけ・ピースより前に描く。`level.js` の長押し（0.5〜1.5秒）・「やさしい」、`index.html` の `easy-label` と桃色。
+  - 結果の表示に1行（吸着の倍率・長押しの時間）。
+- `e2e-easy.cjs`（新規。都道府県版 `pref-puzzle/tools/e2e-easy.cjs` と同じ観点＋世界版の差分）:
+  - [A] 入口（L70）: 短く押すと表、マウス・指の長押し（0.8秒）で ON/OFF・表は開かない・押している途中は塗られていく・指が動いたら切り替えない、
+    桃色に白い「やさしい」、固定UIは3個、レベルと保存値はそのまま、1か国もはめていなければ固定順・8個の新しい回、開き直しても ON のまま、
+    OFF で L70（4個）の新しい回、ふだんの表の下に長押しの案内（表の幅は広げない）。
+  - [B] 介助（L85 で ON）: `levelParams` がレベル1と同じ、吸着 2.5〜3倍、トレイ8個・固定順、境界線は常時（持っても全体表示のまま）、お助けアイコンは前半帯で出る、
+    中国を持つと自動ズームし、寄り先が通常のレベル1と同じ（地域の範囲）、半球の光なし、hold の声とひらがな。L30（ふだんは半球が光る）でも光らずズームする。
+  - [C] 正解の光（L70 で ON）: 光の距離がピースの中心と正解の位置の距離、遠い（0）→ 近いほど強く → はまる範囲で 1・脈打つ、はまる範囲の内外で ready が切り替わる、
+    光を塗った直後の #fx の画素で正解の国（拡大後の形の内側の点）の95%以上が黄色。
+  - [D] 強い吸着: 通常の範囲の 2.5 倍ずれて離してもはまり、離すと光は消える。やさしいモードの範囲の 1.12 倍では光っていてもはまらない。
+    通常のレベル1では 2.5 倍ずれるとはまらず、光も出ない。
+  - [E] レベルとは独立: L40 で ON のまま完成してもレベル 40 のまま・完成後に OFF で L40 の新しい回・ふつうの回は 40 → 41。
+    L70 の途中で ON: はめた国・いまのトレイ・配った分の順番はそのまま、まだ配っていない国は固定順、次のトレイから8個。途中で OFF: 介助は L70
+    （ズームなし・次のトレイから4個）、その回は完成しても 70 のまま。
+  - [F] 表: 「やさしいモードで最初から」（表の幅は広げない）、数字を選ぶとやさしいモードを終えてそのレベルで始める。
+  - [G] 世界版の差分（L40 で ON）: ロシア・アメリカ・インドネシアを持って正解の位置に置き、全ポリゴン（大きい順に40か所まで、地図の反対の端に
+    分かれた部分を含む）が光る（自動ズームで寄った範囲には分かれた部分が入らないので、持ったまま `debug.fit()` で全体表示にしてから読む。検証用の操作）。
+    韓国（拡大 ×1.84）: 中心を通る横1列の光の幅が拡大後の形の幅（0.9倍以上・+20px 以下。実寸なら約 1/1.84）、光の距離 r1 = 通常の範囲の 2.75 倍、
+    r1 の 0.95 倍ずれて離してもはまる。
+  - [H] 1366×1024・1133×744・768×1024・390×844・844×390 で、「やさしい」ボタンと国名の帯（オーストラリア）が重ならない。
+  - スクリーンショット: `easy-button.png`・`glow-near.png`・`glow-ready.png`・`easy-picker.png`・`glow-russia.png`・`glow-korea.png`・`easy-phone.png`。
+- 既存の E2E への影響の見込み（grep で確かめた所。実行はしていない）: 既存のテストはやさしいモードを ON にしない（新しい context ごとに保存が空で OFF）。
+  Lv ボタンは `click`・50ms の指のタップで押すだけなので長押しにならない。ボタンの文字（「Lv1」「Lv12→30」など）・固定のボタン3個・表のマス 99 個・凡例は変わらない。
+  表の下に案内が1行増えるので、e2e-hook [D] のクレジットのスクロール量が少し増える（表の幅は広げない）。`drawFx` に「hint」の文字はない。
+- 静的に確かめたこと（実行はしていない）: `game.js`・`level.js`・`difficulty.js`・`geo.js`・`e2e-easy.cjs` の括弧 `( ) [ ] { }` が釣り合い、`e2e-easy.cjs` のバッククォートが偶数。
+  `verify.mjs` は HEAD 版のずれ（( +27・{ +2）に、今回の正規表現・文字列の `\(`・`'('`・`\{` の分（( +5・{ +1）を足した数で一致する。
+  `game.js`・`level.js`・`index.html` を `git show HEAD:` と `diff` で HEAD とくらべ、消えた行がすべて意図した置き換えであることを確かめた。作業用のコピーは消した。
+
+### BRIEF8 の検証結果
+
+- **実行済み（むぎ側）: verify OK・e2e-easy 全OK・e2e-voice/e2e-level/e2e-hook/e2e-icon/e2e-snap 全OK・e2e は既知の性能NG1件のみ**。このセッションでは、依頼どおり verify・e2e のどれも実行していない（構文の確認 `node --check` もしていない）。
+  → むぎ側で上の8本を実行して、結果をここに追記すること。
+- 実行したときの見方:
+  - `verify.mjs` の「13.」が NG なら、行の文面でどの観点か分かる（静的チェックの正規表現は今の `game.js`・`level.js`・`index.html` の書き方に合わせてある）。
+  - `e2e-easy.cjs` の [C]・[D] で「試せるピースがない」「点がとれる…がない」が出たら、実装ではなく、自動ズームで寄った画面の中に、その距離の点
+    （と指の位置）がとれなかったという意味（spot の向き・ピースの選び方の問題）。[C] の光の距離の行で d と目標がずれていたら、ピースの中心の合わせ方（fingerFor）を疑う。
+  - [G] の「光らない #n」は、そのポリゴンの点の座標と画素で原因を切り分ける（極小の島で点がポリゴンの外に出た、など。e2e-snap [C] と同じ点の選び方）。
+  - 既存の E2E で新しく NG が出たら、まず「表の下の案内1行」「Lv ボタンの pointerdown で長押しのタイマーを始める」「`deal` でトレイの数を lv.P から取り直す」の3つの影響を疑う。
+- 実機（iPad）で見てほしいこと: Lv ボタンの長押し（0.8秒）が押しやすいか・iPad Safari で長押しの吹き出しやテキスト選択が出ないか、桃色の「やさしい」表示、
+  正解の光の色・強さ・脈打ちが2歳に「ここ」と伝わるか（とくにロシアのように広い国と、拡大したスイス・韓国）、2.75倍の吸着で隣の国の上で離してもはまってしまうのが気にならないか、
+  光がお助けアイコンに重なるのが気にならないか。
