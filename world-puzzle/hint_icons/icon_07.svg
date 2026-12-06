@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<g stroke-linejoin="round" stroke-linecap="round">
+<g fill="#ffffff" stroke="#ffffff" stroke-width="8.4">
+<path d="M32 9.5 L32 5" fill="none" stroke-width="7.6"/>
+<path d="M32 9 C 33 13, 44 17, 44 26 C 44 31, 40 33, 32 33 C 24 33, 20 31, 20 26 C 20 17, 31 13, 32 9 Z"/>
+<rect x="17" y="33" width="30" height="19"/>
+<path d="M7.5 26.5 C 7.5 21, 13.5 21, 13.5 26.5 Z"/>
+<path d="M50.5 26.5 C 50.5 21, 56.5 21, 56.5 26.5 Z"/>
+<rect x="8" y="26" width="5" height="26"/>
+<rect x="51" y="26" width="5" height="26"/>
+<rect x="6" y="52" width="52" height="7" rx="1"/>
+</g>
+<path d="M32 9.5 L32 5" fill="none" stroke="#2b2320" stroke-width="2.4"/>
+<circle cx="32" cy="5" r="1.7" fill="#f7c21b" stroke="#2b2320" stroke-width="1.6"/>
+<path d="M10.5 21.5 L10.5 18.5 M53.5 21.5 L53.5 18.5" fill="none" stroke="#2b2320" stroke-width="2.2"/>
+<rect x="8" y="26" width="5" height="26" fill="#ffffff" stroke="#2b2320" stroke-width="3.2"/>
+<rect x="51" y="26" width="5" height="26" fill="#ffffff" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M7.5 26.5 C 7.5 21, 13.5 21, 13.5 26.5 Z" fill="#ffffff" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M50.5 26.5 C 50.5 21, 56.5 21, 56.5 26.5 Z" fill="#ffffff" stroke="#2b2320" stroke-width="3.2"/>
+<rect x="17" y="33" width="30" height="19" fill="#ffffff" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M32 9 C 33 13, 44 17, 44 26 C 44 31, 40 33, 32 33 C 24 33, 20 31, 20 26 C 20 17, 31 13, 32 9 Z" fill="#ffffff" stroke="#2b2320" stroke-width="3.2"/>
+<path d="M38.5 18.5 C 41.5 21, 42 25, 41 29.5 C 39 30.8, 37 31, 35.5 31 C 37.5 27, 38.5 22.5, 38.5 18.5 Z" fill="#dfe8f2"/>
+<path d="M27 52 L27 43 C 27 38.5, 37 38.5, 37 43 L37 52 Z" fill="#2f4f86" stroke="#2b2320" stroke-width="2.4"/>
+<path d="M19.5 50 L19.5 45 C 19.5 41.5, 24 41.5, 24 45 L24 50 Z" fill="#2f4f86" stroke="#2b2320" stroke-width="2.2"/>
+<path d="M40 50 L40 45 C 40 41.5, 44.5 41.5, 44.5 45 L44.5 50 Z" fill="#2f4f86" stroke="#2b2320" stroke-width="2.2"/>
+<rect x="6" y="52" width="52" height="7" rx="1" fill="#fff6dc" stroke="#2b2320" stroke-width="3.2"/>
+</g>
+</svg>
