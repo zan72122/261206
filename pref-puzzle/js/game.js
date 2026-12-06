@@ -25,6 +25,9 @@
  * - 県名のひらがな表示（BRIEF6）: ピースを持った（トレイのピースに触れた）とき と はまったとき に、kana.js（PrefKana）の
  *   画面上部中央の帯へ県名だけをひらがなで出す。次のピースを持つまで出したまま（間違えて落としても最後に持った県のまま）。
  *   新しい回を始めると消す。難易度とは連動せず、ON/OFF は「あ」ボタン（kana.js）。
+ * - はまる感触（BRIEF7、全レベル共通）: 離すと正解位置へだんだん速く吸い込まれ、少し小さく沈みながら影が消える（SNAP_MS）。
+ *   はまった瞬間に、カチッ（voice.js の placed がカチッ → 県名の順に鳴らす）・一瞬の光（FLASH_MS: 県全体が白く光り、
+ *   ふちの光が外へ広がって消える）・沈んだピースが元の大きさへ戻る動き（SETTLE_MS）を同じフレームで始める。
  */
 (function () {
   'use strict';
@@ -62,9 +65,17 @@
 
   var MAX_DPR = 2;
   var MAX_CANVAS_PX = 16e6;  // iOS Safari の Canvas 1枚あたりの上限（約1677万px）より少し小さく
+  var HELD_LIFT = 6;         // 持っているピースの影のずれ[px]（浮いて見える）
   var TOUCH_LIFT = 28;       // 指で持つときはピースを少し上に浮かせ、指で隠れないようにする[px]
   var TAP_SLOP = { mouse: 5, other: 10 }; // 触った所からこれ以上動いたらドラッグ、動かさずに離したらタップ（BRIEF4）[px]
-  var LIFT_MS = 150, SNAP_MS = 170, RETURN_MS = 280, FLASH_MS = 450;
+  var LIFT_MS = 150, SNAP_MS = 160, RETURN_MS = 280;
+  // はまる感触（BRIEF7）: 離すと正解位置へ吸い込まれ（SNAP_MS、だんだん速く・少し小さく沈みながら影が消える）、
+  // はまった瞬間にカチッ（voice.js）と光（FLASH_MS）。沈んだピースは SETTLE_MS で元の大きさへ戻り、地図の県に溶け込む
+  var SINK = 0.9;            // 吸い込まれて沈んだときの大きさ（正解の大きさに対する比）
+  var SETTLE_MS = 260;       // 沈んだピースが元の大きさへ戻る時間
+  var FLASH_MS = 380;        // 一瞬の光（県全体が白く光り、ふちの光が少し外へ広がって消える）
+  var FLASH_FILL = 0.85, FLASH_RING = 0.9, FLASH_RING_PX = [3, 12]; // 光の強さ（はまった瞬間）とふちの光の太さ[px]
+  var RECESS_ALPHA = 0.3, SINK_DARK = 0.18; // 沈んだところの暗さ（正解の県のくぼみ／ピース）
   var POP_MS = 340, POP_STAGGER = 70, DEAL_DELAY = 260;
   var ZOOM_MIN = 0.85, ZOOM_MAX = 14; // 全体表示の倍率に対する比
   var OVERSCAN = 0.18;       // 地図を画面外にも描いておく幅（画面の長辺に対する比）
@@ -94,6 +105,8 @@
   var active = null;     // 持っている／動いているピース
   var viewAnim = null;   // 完成時に全体表示へ戻す動き
   var flashes = [];
+  var settles = [];      // はまった直後、沈んだところから元の大きさへ戻っているピース（BRIEF7）
+  var snapCount = 0;     // 検証用: この回で、はまる感触（戻り・光）を出した回数
   var confetti = null;
   var dirty = { map: true, tray: true, fx: true };
   var newlyPlaced = [];  // 地図に追加で描く県
@@ -130,6 +143,8 @@
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
   function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function easeOutBack(t) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+  // 吸い込まれる動き: 離した直後から動き出し、だんだん速くなって正解位置に吸い付く
+  function easeSuck(t) { return 0.3 * t + 0.7 * t * t; }
   function now() { return performance.now(); }
   function toScreen(x, y) { return [x * view.s + view.tx, y * view.s + view.ty]; }
   function toWorld(sx, sy) { return [(sx - view.tx) / view.s, (sy - view.ty) / view.s]; }
@@ -363,6 +378,8 @@
     a.tap = tap;
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
+    a.k = 0;
+    pose.lift = HELD_LIFT;
     a.start = pose;
     a.pose = pose;
     dirty.fx = true;
@@ -374,14 +391,18 @@
     var a = active;
     if (a.phase === 'held') return t - a.t0 < LIFT_MS;
     var dur = a.phase === 'snap' ? SNAP_MS : RETURN_MS;
-    var k = clamp((t - a.t0) / dur, 0, 1), e = easeOutCubic(k), tx, ty, ts;
+    var k = clamp((t - a.t0) / dur, 0, 1), e, tx, ty, ts, lift;
     if (a.phase === 'snap') {
+      // 正解位置へ吸い込まれる（BRIEF7）: だんだん速く、少し小さく（沈む）、浮いていた影が消えていく
       var sc = toScreen(a.pref.center[0], a.pref.center[1]);
-      tx = sc[0]; ty = sc[1]; ts = view.s;
+      e = easeSuck(k);
+      tx = sc[0]; ty = sc[1]; ts = view.s * SINK; lift = a.start.lift * (1 - k);
     } else {
-      tx = a.it.cx; ty = a.it.cy; ts = a.it.ts;
+      e = easeOutCubic(k);
+      tx = a.it.cx; ty = a.it.cy; ts = a.it.ts; lift = 4;
     }
-    a.pose = { x: lerp(a.start.x, tx, e), y: lerp(a.start.y, ty, e), s: a.start.s * Math.pow(ts / a.start.s, e) };
+    a.k = k;
+    a.pose = { x: lerp(a.start.x, tx, e), y: lerp(a.start.y, ty, e), s: a.start.s * Math.pow(ts / a.start.s, e), lift: lift };
     if (k >= 1) {
       active = null;
       if (a.phase === 'snap') finishPlace(a, t);
@@ -396,7 +417,10 @@
     a.it.state = 'placed';
     game.placed++;
     newlyPlaced.push(a.pref);
+    // はまった瞬間（BRIEF7）: 沈んだピースが元の大きさへ戻る動きと、一瞬の光。音はカチッ → 県名（voice.js が続けて鳴らす）
+    settles.push({ pref: a.pref, t0: t });
     flashes.push({ pref: a.pref, t0: t });
+    snapCount++;
     voice('placed', a.pref.id);
     kana('show', a.pref.id); // はまったときも県名のひらがな（次のピースを持つまで出したまま）
     hintPlaced(a.pref.id, t); // 提示中のピースなら打ち切って次へ
@@ -738,6 +762,8 @@
     viewAnim = null;
     confetti = null;
     flashes.length = 0;
+    settles.length = 0;
+    snapCount = 0;
     newlyPlaced.length = 0;
     pointers.clear();
     gesture = null;
@@ -1035,21 +1061,16 @@
       c.setTransform(1, 0, 0, 1, 0, 0);
       if (x1 > x0 && y1 > y0) c.clearRect(x0, y0, x1 - x0, y1 - y0);
     }
+    // はまった直後（BRIEF7）: 沈んだピースが元の大きさへ戻る → その上に一瞬の光
+    for (var j = settles.length - 1; j >= 0; j--) {
+      var S = settles[j], ks = (t - S.t0) / SETTLE_MS;
+      if (ks >= 1) { settles.splice(j, 1); continue; }
+      drawn = unite(drawn, drawSettle(c, S.pref, clamp(ks, 0, 1)));
+    }
     for (var i = flashes.length - 1; i >= 0; i--) {
       var f = flashes[i], k = (t - f.t0) / FLASH_MS;
       if (k >= 1) { flashes.splice(i, 1); continue; }
-      c.save();
-      c.setTransform(d, 0, 0, d, 0, 0);
-      c.beginPath();
-      c.rect(0, 0, L.W, L.mapH);
-      c.clip();
-      c.setTransform(d * view.s, 0, 0, d * view.s, d * view.tx, d * view.ty);
-      c.globalAlpha = 0.65 * (1 - k) * (1 - k);
-      c.fillStyle = '#ffffff';
-      c.fill(f.pref.pathAll, 'evenodd');
-      c.restore();
-      var b = f.pref.box, sc0 = toScreen(b[0], b[1]), sc1 = toScreen(b[2], b[3]);
-      drawn = unite(drawn, [Math.max(0, sc0[0] - 2), Math.max(0, sc0[1] - 2), Math.min(L.W, sc1[0] + 2), Math.min(L.mapH, sc1[1] + 2)]);
+      drawn = unite(drawn, drawFlash(c, f.pref, clamp(k, 0, 1)));
     }
     if (glow) {
       // ヒントの光（難易度）: 持っている県を含む東/西日本をほんのり明るくする
@@ -1079,7 +1100,7 @@
     });
     if (active) {
       var pose = active.phase === 'held' ? heldPose(t) : active.pose;
-      var lifted = active.phase === 'held' ? 6 : active.phase === 'return' ? 4 : 0;
+      var lifted = active.phase === 'held' ? HELD_LIFT : pose.lift != null ? pose.lift : active.phase === 'return' ? 4 : 0;
       var pb = drawPiece(c, active.pref, pose.x, pose.y, pose.s, lifted, 0);
       drawn = unite(drawn, pb);
     }
@@ -1087,6 +1108,61 @@
     kana('dodge', active && active.phase === 'held' && active.dragging ? pb : null);
     if (confetti) { drawConfetti(c, t); drawn = [0, 0, L.W, L.H]; }
     fxPrev = drawn;
+  }
+
+  // #fx に地図の範囲だけ描けるようにする（save/restore で囲んで使う）
+  function clipMap(c) {
+    c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+    c.beginPath();
+    c.rect(0, 0, L.W, L.mapH);
+    c.clip();
+  }
+
+  // 県 p の画面上の範囲（pad[px] だけ広げ、地図の範囲に収める）
+  function prefScreenBox(p, pad) {
+    var b = p.box, sc0 = toScreen(b[0], b[1]), sc1 = toScreen(b[2], b[3]);
+    return [Math.max(0, sc0[0] - pad), Math.max(0, sc0[1] - pad), Math.min(L.W, sc1[0] + pad), Math.min(L.mapH, sc1[1] + pad)];
+  }
+
+  // 沈んだピースが元の大きさへ戻る（k: 0 → 1）。正解の県はくぼみのように暗く、ピースは少し小さく暗い所から、
+  // ぷくっと元の大きさに戻って明るくなり、最後は薄れて地図に描いた県（はまった色）に溶け込む
+  function settleScale(k) { return SINK + (1 - SINK) * easeOutBack(k); }
+  function drawSettle(c, p, k) {
+    var d = L.dpr, e = easeOutCubic(k);
+    c.save();
+    clipMap(c);
+    c.setTransform(d * view.s, 0, 0, d * view.s, d * view.tx, d * view.ty);
+    c.globalAlpha = RECESS_ALPHA * (1 - e);
+    c.fillStyle = '#000000';
+    c.fill(p.pathAll, 'evenodd');
+    var sc = toScreen(p.center[0], p.center[1]), s = view.s * settleScale(k);
+    var fade = k < 0.7 ? 1 : (1 - k) / 0.3;
+    c.globalAlpha = fade;
+    var pb = drawPiece(c, p, sc[0], sc[1], s, 0, 0);
+    c.globalAlpha = fade * SINK_DARK * (1 - e);
+    c.fillStyle = '#000000';
+    c.fill(p.pathCore, 'evenodd'); // drawPiece の倍率のまま重ねる
+    c.restore();
+    return unite(prefScreenBox(p, 3), pb);
+  }
+
+  // 一瞬の光（k: 0 → 1）。県全体がぱっと白く光り、ふちの光が少し外へ広がりながら消える
+  function flashAlpha(k) { return FLASH_FILL * Math.pow(1 - k, 3); }
+  function drawFlash(c, p, k) {
+    var d = L.dpr, ringPx = lerp(FLASH_RING_PX[0], FLASH_RING_PX[1], easeOutCubic(k));
+    c.save();
+    clipMap(c);
+    c.setTransform(d * view.s, 0, 0, d * view.s, d * view.tx, d * view.ty);
+    c.fillStyle = '#ffffff';
+    c.strokeStyle = '#ffffff';
+    c.globalAlpha = flashAlpha(k);
+    c.fill(p.pathAll, 'evenodd');
+    c.globalAlpha = FLASH_RING * (1 - k) * (1 - k);
+    c.lineJoin = 'round';
+    c.lineWidth = ringPx / view.s;
+    c.stroke(p.pathAll);
+    c.restore();
+    return prefScreenBox(p, ringPx / 2 + 3);
   }
 
   function schedule() {
@@ -1101,7 +1177,7 @@
     if (game.dealAt) more = true;
     if (viewAnim) { stepViewAnim(t); dirty.map = true; more = true; }
     if (active) { if (updateActive(t)) more = true; dirty.fx = true; }
-    if (flashes.length || glow) { dirty.fx = true; more = true; }
+    if (flashes.length || settles.length || glow) { dirty.fx = true; more = true; }
     stepHints(t);
     if (hint || hintOld) dirty.fx = true;
     if (confetti) { stepConfetti(t); dirty.fx = true; more = true; }
@@ -1447,6 +1523,21 @@
           auto: auto ? { pos: auto.pos, nextIn: auto.nextAt - t } : null,
           passes: Object.assign({}, hintPass),
           tray: game.batch.map(function (i) { return { id: i.pref.id, state: i.state }; })
+        };
+      },
+      // はまる感触（BRIEF7）: 動いているピース（吸い込まれている途中など）と、はまった直後の戻り・光
+      active: function () {
+        if (!active) return null;
+        var ps = active.phase === 'held' ? heldPose(now()) : active.pose;
+        return { id: active.pref.id, phase: active.phase, k: active.k || 0, x: ps.x, y: ps.y, s: ps.s, lift: active.phase === 'held' ? HELD_LIFT : ps.lift, viewS: view.s };
+      },
+      snapFx: function () {
+        var t = now();
+        return {
+          timing: { snap: SNAP_MS, settle: SETTLE_MS, flash: FLASH_MS, sink: SINK },
+          count: snapCount,
+          settles: settles.map(function (S) { var k = clamp((t - S.t0) / SETTLE_MS, 0, 1); return { id: S.pref.id, t0: S.t0, k: k, scale: settleScale(k) }; }),
+          flashes: flashes.map(function (f) { var k = clamp((t - f.t0) / FLASH_MS, 0, 1); return { id: f.pref.id, t0: f.t0, k: k, alpha: flashAlpha(k) }; })
         };
       },
       glow: function () { var t = now(); return glow ? { half: glow.half, id: glow.id, opacity: glow.opacity, duration: glow.duration, alpha: glowAlpha(t), ended: !!glow.end } : null; },

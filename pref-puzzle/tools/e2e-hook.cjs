@@ -254,11 +254,12 @@ const NAMES = {};
     await sleep(120);
     await h.touch('touchEnd', []);
     await h.settled();
-    await sleep(200);
+    await h.page.waitForFunction(() => PrefVoice.debug.state().current && PrefVoice.debug.state().current.kind === 'placed', null, { timeout: 3000 }).catch(() => {});
+    await sleep(100);
     log = await h.vlog();
     media = await h.media();
-    check((await h.status()).placed === 1 && kinds(log) === `hook:${p.id} hold:${p.id} placed:${p.id}` && media[0].src === FILES.placed[p.id] && !media[0].paused,
-      `はめると知識フレーズ（placed）だけが鳴り、hook は鳴らない（要求: ${kinds(log)}）`);
+    check((await h.status()).placed === 1 && kinds(log) === `hook:${p.id} hold:${p.id} snap placed:${p.id}` && media[0].src === FILES.placed[p.id] && !media[0].paused,
+      `はめるとカチッ（BRIEF7）の後に知識フレーズ（placed）が鳴り、hook は鳴らない（要求: ${kinds(log)}）`);
 
     // ドラッグしてトレイの元の場所に戻して離す → タップではない（hook も励ましも鳴らない）
     await h.clearLog();
