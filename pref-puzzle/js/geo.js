@@ -171,14 +171,15 @@
   }
 
   // 表示倍率 scale（投影座標1単位あたりの画面px）での吸着許容距離（投影座標）
-  function snapTolerance(pref, scale) {
+  // factor: やさしいモード（BRIEF8）で吸着の範囲を何倍にするか（省略時は 1 = 通常）
+  function snapTolerance(pref, scale, factor) {
     var t = Math.max(pref.size * SNAP.sizeRatio, SNAP.minPx / scale);
-    return Math.min(t, pref.tolCap);
+    return Math.min(t, pref.tolCap) * (factor > 0 ? factor : 1);
   }
 
   // ピースの中心を投影座標 (x, y) で離したとき、はまるかどうか
-  function isSnap(pref, x, y, scale) {
-    return Math.hypot(x - pref.center[0], y - pref.center[1]) <= snapTolerance(pref, scale);
+  function isSnap(pref, x, y, scale, factor) {
+    return Math.hypot(x - pref.center[0], y - pref.center[1]) <= snapTolerance(pref, scale, factor);
   }
 
   /*
