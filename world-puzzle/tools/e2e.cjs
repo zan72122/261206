@@ -10,7 +10,8 @@
 //   - 外部リソースへのアクセスがない／コンソールエラーがない（まだ audio/ に置かれていない音声の
 //     「Failed to load resource」だけは除く。BRIEF2: 読み込めない音声は無音で続行）
 //   - 音（BRIEF2 が BRIEF.md の「音なし」を上書き）: ページを開いただけでは鳴らさない・ユーザーが触った後だけ・
-//     audio/ の相対パス（と解錠用の無音）だけ・Web Audio と読み上げは使わない。場面ごとの音は tools/e2e-voice.cjs
+//     audio/ と hooks/（BRIEF4 の音フック）の相対パス（と解錠用の無音）だけ・Web Audio と読み上げは使わない。
+//     場面ごとの音は tools/e2e-voice.cjs、タップの音フックは tools/e2e-hook.cjs
 //   - 固定UIは右上の音声・「あ」・レベルの3つのボタンだけで、重ならない。画面の文字は「あ」・レベルの数字と、ひらがな帯だけ
 //   - 土台: 対象国はグレー、日本は最初から緑。±180度で分かれたチュクチは左上端にある
 //   - トレイは order の固定順でレベルの数ずつ（L40 は 8か国ずつ: 1〜8, 9〜16, …, 33〜40）、トレイ内は左から order 順、各ピースは均一表示
@@ -37,6 +38,8 @@ const VOICE_FILES = (() => {
   return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
 })();
 const VOICE_NAMES = new Set([...Object.values(VOICE_FILES.hold), ...Object.values(VOICE_FILES.placed), ...VOICE_FILES.enc, ...VOICE_FILES.complete]);
+// 音フック（BRIEF4）: hooks/ にある MP3（タップしたときだけ鳴る。中身の確認は tools/verify.mjs と tools/e2e-hook.cjs）
+const HOOK_NAMES = new Set(fs.existsSync(path.join(__dirname, '..', 'hooks')) ? fs.readdirSync(path.join(__dirname, '..', 'hooks')).filter((f) => f.endsWith('.mp3')) : []);
 const missingAudioUrl = (u) => {
   const m = /\/audio\/([^/?#]+)$/.exec(u || '');
   if (!m) return false;
@@ -508,10 +511,12 @@ const near = (a, b, tol = 6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - 
   check(outside.length === 0, '外部リソースへのアクセスなし' + (outside.length ? ': ' + outside.join(', ') : ''));
   {
     const snd = await api(() => ({ webAudio: window.__webAudio, plays: window.__plays, first: window.__firstInput, log: WorldVoice.debug.log() }));
-    const audioBase = root + 'audio/';
-    const bad = snd.plays.filter((p) => !(p.src === 'silent' || (p.src.startsWith(audioBase) && VOICE_NAMES.has(decodeURIComponent(p.src.slice(audioBase.length))))));
+    const audioBase = root + 'audio/', hookBase = root + 'hooks/';
+    // 音フック（BRIEF4）: hooks/ の {order2桁}_{ISO}.mp3（実際にあるファイル）。上の「ひらがな ON/OFF」でカナダを動かさずに離すのはタップなので、カナダの音フックが鳴る
+    const isHook = (src) => src.startsWith(hookBase) && /^\d{2}_[A-Z]{3}\.mp3$/.test(src.slice(hookBase.length)) && HOOK_NAMES.has(src.slice(hookBase.length));
+    const bad = snd.plays.filter((p) => !(p.src === 'silent' || isHook(p.src) || (p.src.startsWith(audioBase) && VOICE_NAMES.has(decodeURIComponent(p.src.slice(audioBase.length))))));
     check(snd.webAudio === 0, 'Web Audio・読み上げは使わない');
-    check(snd.plays.length > 0 && bad.length === 0, `鳴らすのは audio/ の一覧にある MP3（と解錠用の無音）だけ（再生 ${snd.plays.length} 回）` + (bad.length ? ': ' + bad.map((p) => p.src).join(', ') : ''));
+    check(snd.plays.length > 0 && bad.length === 0, `鳴らすのは audio/ の一覧にある MP3・hooks/ の音フック（と解錠用の無音）だけ（再生 ${snd.plays.length} 回、うち音フック ${snd.plays.filter((p) => isHook(p.src)).length} 回）` + (bad.length ? ': ' + bad.map((p) => p.src).join(', ') : ''));
     check(snd.first != null && snd.plays.length > 0 && snd.plays[0].t >= snd.first, '音はユーザーが最初に触った後にだけ鳴らす');
     // 最後にはめた国（最後の回は右から並べるので order 37）だけは placed の代わりに完成の音
     const holdIds = snd.log.filter((e) => e.kind === 'hold').map((e) => e.id);
