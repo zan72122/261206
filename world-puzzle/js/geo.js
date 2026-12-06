@@ -269,6 +269,91 @@
     return { s: s, tx: W / 2 - ((b[0] + b[2]) / 2) * s, ty: mapH / 2 - ((b[1] + b[3]) / 2) * s };
   }
 
+  /*
+   * 海岸線と国境の切り分け（BRIEF3 の境界線の段階で、国境を隠して海岸線だけ描くときに使う）。
+   * 各国の輪郭の辺を、ほかの国の輪郭の近く（eps 度以内）を通るものは「国境」、それ以外は「海岸線」に分け、
+   * 同じ種類の辺をつないだ折れ線（投影座標の [x0, y0, x1, y1, …]）を c.coastLines / c.innerLines に入れる。
+   * 距離は経緯度で測る（素材の簡略化 EPS=0.05度は経緯度で掛けてあり、隣り合う2国の同じ国境はそれぞれ元の線から
+   * 0.05度以内にあるので、互いの距離は 0.1度以内）。幅 eps 未満の海峡（エーレスンド海峡など）は国境の側に入る。
+   * 日本・はまった国・選択中の国は、ここで分けた線ではなく、いつもの輪郭（全周）で描く（game.js）。
+   */
+  function splitBorders(world, eps) {
+    eps = eps || 0.11;
+    var CELL = 1, grid = {};
+    function key(i, j) { return i + ',' + j; }
+    var rings = [];
+    world.countries.forEach(function (c, ci) {
+      c.parts.forEach(function (part) {
+        part.rings.forEach(function (r) {
+          var g = new Array(r.length);
+          for (var i = 0; i < r.length; i += 2) { g[i] = r[i]; g[i + 1] = latOfY(r[i + 1]); }
+          rings.push({ c: c, ci: ci, r: r, g: g });
+        });
+      });
+    });
+    // 全部の辺を経緯度の格子（CELL 度）に登録する
+    rings.forEach(function (R) {
+      var g = R.g, n = g.length / 2;
+      for (var i = 0; i < n; i++) {
+        var j = (i + 1) % n, x0 = g[2 * i], y0 = g[2 * i + 1], x1 = g[2 * j], y1 = g[2 * j + 1];
+        var s = { ci: R.ci, x0: x0, y0: y0, x1: x1, y1: y1 };
+        var i0 = Math.floor((Math.min(x0, x1) - eps) / CELL), i1 = Math.floor((Math.max(x0, x1) + eps) / CELL);
+        var j0 = Math.floor((Math.min(y0, y1) - eps) / CELL), j1 = Math.floor((Math.max(y0, y1) + eps) / CELL);
+        for (var a = i0; a <= i1; a++) {
+          for (var b = j0; b <= j1; b++) {
+            var k = key(a, b);
+            (grid[k] || (grid[k] = [])).push(s);
+          }
+        }
+      }
+    });
+    function segDist(px, py, s) {
+      var dx = s.x1 - s.x0, dy = s.y1 - s.y0, L2 = dx * dx + dy * dy;
+      var t = L2 ? ((px - s.x0) * dx + (py - s.y0) * dy) / L2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      return Math.hypot(px - (s.x0 + t * dx), py - (s.y0 + t * dy));
+    }
+    // 経緯度 (x, y) から、国 ci 以外の国の輪郭までの距離（eps より遠ければ Infinity）
+    function otherDist(ci, x, y) {
+      var list = grid[key(Math.floor(x / CELL), Math.floor(y / CELL))], best = Infinity;
+      if (!list) return best;
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].ci === ci) continue;
+        var d = segDist(x, y, list[k]);
+        if (d < best) best = d;
+      }
+      return best <= eps ? best : Infinity;
+    }
+    var coastEdges = 0, innerEdges = 0;
+    world.countries.forEach(function (c) { c.coastLines = []; c.innerLines = []; });
+    rings.forEach(function (R) {
+      var r = R.r, g = R.g, n = r.length / 2, i;
+      var d = new Array(n), inner = new Array(n);
+      for (i = 0; i < n; i++) d[i] = otherDist(R.ci, g[2 * i], g[2 * i + 1]);
+      for (i = 0; i < n; i++) {
+        var j = (i + 1) % n;
+        inner[i] = d[i] !== Infinity && d[j] !== Infinity &&
+          otherDist(R.ci, (g[2 * i] + g[2 * j]) / 2, (g[2 * i + 1] + g[2 * j + 1]) / 2) !== Infinity;
+        if (inner[i]) innerEdges++; else coastEdges++;
+      }
+      // 同じ種類の辺をつないで折れ線にする（種類が変わる所から始めて、輪のつなぎ目で切れないように）
+      var start = 0;
+      for (i = 0; i < n; i++) if (inner[i] !== inner[(i + n - 1) % n]) { start = i; break; }
+      var line = null, lineInner = null;
+      for (var k = 0; k < n; k++) {
+        var e = (start + k) % n, f = (e + 1) % n;
+        if (line === null || inner[e] !== lineInner) {
+          if (line) (lineInner ? R.c.innerLines : R.c.coastLines).push(line);
+          line = [r[2 * e], r[2 * e + 1]];
+          lineInner = inner[e];
+        }
+        line.push(r[2 * f], r[2 * f + 1]);
+      }
+      if (line) (lineInner ? R.c.innerLines : R.c.coastLines).push(line);
+    });
+    return { coastEdges: coastEdges, innerEdges: innerEdges, eps: eps };
+  }
+
   // 表示倍率 scale（px/投影単位）での吸着許容距離（投影座標）
   function snapTolerance(c, scale) {
     var t = Math.max(c.dispSize * SNAP.sizeRatio, SNAP.minPx / scale);
@@ -372,6 +457,7 @@
     dispBox: dispBox,
     layoutFor: layoutFor,
     fitView: fitView,
+    splitBorders: splitBorders,
     snapTolerance: snapTolerance,
     isSnap: isSnap,
     selfTest: selfTest
