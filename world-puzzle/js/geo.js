@@ -354,15 +354,16 @@
     return { coastEdges: coastEdges, innerEdges: innerEdges, eps: eps };
   }
 
-  // 表示倍率 scale（px/投影単位）での吸着許容距離（投影座標）
-  function snapTolerance(c, scale) {
+  // 表示倍率 scale（px/投影単位）での吸着許容距離（投影座標）。最低サイズ化した国は拡大後の大きさ（dispSize）で決まる。
+  // factor: やさしいモード（BRIEF8）で吸着の範囲を何倍にするか（省略時は 1 = 通常。通常の判定は今までと同じ）
+  function snapTolerance(c, scale, factor) {
     var t = Math.max(c.dispSize * SNAP.sizeRatio, SNAP.minPx / scale);
-    return Math.min(t, c.tolCap);
+    return Math.min(t, c.tolCap) * (factor > 0 ? factor : 1);
   }
 
-  // ピースの中心を投影座標 (x, y) で離したとき、はまるかどうか
-  function isSnap(c, x, y, scale) {
-    return Math.hypot(x - c.center[0], y - c.center[1]) <= snapTolerance(c, scale);
+  // ピースの中心を投影座標 (x, y) で離したとき、はまるかどうか（factor は snapTolerance と同じ）
+  function isSnap(c, x, y, scale, factor) {
+    return Math.hypot(x - c.center[0], y - c.center[1]) <= snapTolerance(c, scale, factor);
   }
 
   /*
