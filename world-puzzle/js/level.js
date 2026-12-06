@@ -10,11 +10,14 @@
  *       「レベルを変える」… 選んだレベルで最初からやり直す
  *     表・確認の外を押すと何も変えずに閉じる。途中で今の回のレベルを選ぶと予約の取り消し。
  * - 完成すると数字が次のレベルに変わる（ゲーム側で保存済み。99 は 99 のまま）。完成後に表から選ぶと次の回が始まる。
+ * - 表の下に、音フック（BRIEF4）の CC-BY 素材のクレジットを小さく載せる（固定UIは増やさない。表を開いている間だけ出る）。
+ *   文面は hooks_manifest.md の「クレジット表記」欄そのまま（作者名 / タイトル / URL）で、tools/build-hook-credits.mjs が
+ *   作る data/hook_credits.js から読む。リンクにはしない（子どもが押してゲームの外へ出ないように）。
  */
 (function () {
   'use strict';
 
-  var Game = window.WorldPuzzle, Lv = window.WorldLevel;
+  var Game = window.WorldPuzzle, Lv = window.WorldLevel, CREDITS = window.WORLD_HOOK_CREDITS;
   var btn = document.getElementById('level-toggle');
   if (!Game || !Lv || !btn) return;
   var numEl = btn.querySelector('.num'), pendingEl = btn.querySelector('.pending');
@@ -114,8 +117,33 @@
       legend.appendChild(item);
     });
     panel.appendChild(legend);
+    var credits = creditsBlock();
+    if (credits) panel.appendChild(credits);
     var focus = grid.querySelector('.current');
     if (focus && focus.focus) try { focus.focus({ preventScroll: true }); } catch (_) { /* noop */ }
+  }
+
+  // 音フック（BRIEF4）の CC-BY 素材のクレジット。台帳の「クレジット表記」をそのまま、国名を添えて1件1行（長いものは折り返す）
+  function creditsBlock() {
+    if (!CREDITS || !CREDITS.items || !CREDITS.items.length) return null;
+    var licenses = [];
+    CREDITS.items.forEach(function (c) {
+      var name = String(c.license).replace(/^CC-BY/i, 'CC BY');
+      if (licenses.indexOf(name) < 0) licenses.push(name);
+    });
+    var box = el('div', 'level-credits');
+    box.appendChild(el('div', 'credits-head', '音の素材（' + licenses.join('・') + '）' +
+      (CREDITS.source ? ' ' + CREDITS.source + ' の録音を一部切り取り、音量をそろえて使用' : '')));
+    var list = el('ul', 'credits-list');
+    CREDITS.items.forEach(function (c) {
+      var li = el('li', 'credits-item');
+      li.setAttribute('data-order', String(c.order));
+      li.appendChild(el('span', 'credits-country', c.country));
+      li.appendChild(el('span', 'credits-text', c.credit));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    return box;
   }
 
   function choose(n) {
