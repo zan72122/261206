@@ -2,8 +2,8 @@
  * hints.js — お助けアイコン（BRIEF5）の計算: どの県のアイコンを、地図のどこに、どの大きさで、どの順に出すか。
  * 描画・DOM には触れない。ブラウザ（window.PrefHints）と Node（require）の両方から使う。
  *
- * ピースを持っている（ドラッグしている）間だけ、まわりの県に「その県自身のアイコン」（hint_icons/icon_{コード}.svg）を
- * 時間とともに1つずつ出していく。出す順は次の2段。
+ * トレイのピース（正解の県）1つ分ずつ、まわりの県に「その県自身のアイコン」（hint_icons/icon_{コード}.svg）を
+ * 時間とともに1つずつ出していく（自動提示。どのピースをいつ出すかは game.js）。出す順は次の2段。
  *
  *   1. 近づき（approach）: 正解の県から遠い県 → 近い県の順に、正解のまわりの左右上下へ散らしながら出す。
  *      正解に接する県（狭い海峡をはさむ県も含む）は使わない。最後の1つは、接していない県のうち正解にいちばん近い県
@@ -16,7 +16,9 @@
  * アイコンは出さない。アイコン同士も大きくは重ねない。アイコンは置く県の大きさに合わせて大きくし（上限あり）、小さい県では
  * 少しはみ出してよい。表示範囲（自動ズーム中は寄った先の範囲）に入らない県には、近づきのアイコンを出さない。
  *
- * 出すタイミング（開始秒数・間隔・4隅を出し始める時刻）はレベル帯ごとに difficulty.js の params().icons が決める。
+ * 出すタイミングは difficulty.js の params().icons: レベル帯と無関係の固定ペース（1秒で1つ目、1.5秒ごと、最後から2秒で次へ）。
+ * 4隅（囲み）まで出すのは、そのピースの何巡目の提示からかがレベル帯で決まり（前半は毎回・中盤は2巡目から・後半は3巡目から）、
+ * それより前の巡では近づきの最後（正解に接していない県のうちいちばん近い県 = 囲みの一歩手前）で止める。
  */
 (function (root, factory) {
   var api = factory();
@@ -358,23 +360,22 @@
     return { id: id, approach: approach, corners: corners };
   }
 
+  // そのピースの pass 巡目（1から）の提示で、4隅の囲みまで出すか
+  function surrounds(cfg, pass) { return (pass || 1) >= cfg.surroundFrom; }
+
   /*
-   * 出す時刻[ms、ピースを持ってから]。cfg = difficulty.js の params().icons
-   *   近づき: start + slot × step（その回に出す県がなければ、その時刻には何も出さない）
-   *   4隅   : 4つの枠 c0, c0 + step, c0 + 2step, c0 + 3step（c0 = max(start + approach × step, cornerAt)）の後ろから詰める。
-   *           隅が海で3つ以下の県でも、最後の1つ（囲みの完成）はいつも c0 + 3step（前半12秒・中盤32秒・後半72秒）
+   * 1ピース分の提示の予定。cfg = difficulty.js の params().icons、pl = plan() の結果、pass = そのピースの何巡目の提示か（1から）。
+   *   出す順: 近づき（遠い県 → 近い県）→ 4隅（囲みまで行く巡だけ）。i 番目（0から）のアイコンを start + i × step に出す。
+   *   囲みまで行かない巡は、近づきの最後（囲みの一歩手前）で止める。
+   * 返り値: { surround: 4隅まで出すか, icons: [icon に at（提示を始めてからの時刻[ms]）を足したもの],
+   *          until: 消して次のピースへ移る時刻[ms] = 最後のアイコン + hold（アイコンが1つもないときは start） }
    */
-  function timeline(cfg, pl) {
-    var out = pl.approach.map(function (a) { return Object.assign({}, a, { at: cfg.start + a.slot * cfg.step }); });
-    var c0 = cornerStart(cfg), n = pl.corners.length;
-    pl.corners.forEach(function (c, j) { out.push(Object.assign({}, c, { at: c0 + (4 - n + j) * cfg.step })); });
-    return out;
+  function timeline(cfg, pl, pass) {
+    var surround = surrounds(cfg, pass);
+    var seq = pl.approach.concat(surround ? pl.corners : []);
+    var icons = seq.map(function (a, i) { return Object.assign({}, a, { at: cfg.start + i * cfg.step }); });
+    return { surround: surround, icons: icons, until: icons.length ? icons[icons.length - 1].at + cfg.hold : cfg.start };
   }
-
-  function cornerStart(cfg) { return Math.max(cfg.start + cfg.approach * cfg.step, cfg.cornerAt || 0); }
-
-  // 4隅がそろう（囲みが完成する）時刻
-  function surroundAt(cfg) { return cornerStart(cfg) + 3 * cfg.step; }
 
   return {
     ICON: ICON,
@@ -387,7 +388,6 @@
     adjacent: adjacent,
     plan: plan,
     timeline: timeline,
-    cornerStart: cornerStart,
-    surroundAt: surroundAt
+    surrounds: surrounds
   };
 });

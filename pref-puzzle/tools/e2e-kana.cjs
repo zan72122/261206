@@ -326,7 +326,9 @@ const overlap = (a, b, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + ga
     await h.page.click('#kana-toggle');
     await h.run(50);
     check(!(await h.kana()).enabled && before.enabled, 'もう一度 OFF にする');
-    // 読み込み直しても OFF のまま
+    // 読み込み直しても OFF のまま（保存の直後だと、マシンが重いときに Chromium の localStorage の書き込みが
+    // 新しいページにまだ届かないことがあるので少し待つ）
+    await sleep(500);
     const p2 = await open(browser, { context: h.context });
     ks = await p2.kana();
     ui = await p2.buttons();

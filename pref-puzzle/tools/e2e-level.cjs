@@ -87,6 +87,9 @@ async function open(browser, { level = null, dpr = 1 } = {}) {
   page.on('request', (r) => { if (!r.url().startsWith(rootUrl) && !r.url().startsWith('data:')) outside.push(r.url()); });
   await page.goto(url);
   await page.evaluate(() => PrefPuzzle.ready);
+  // お助けアイコンの自動提示（BRIEF5R）は止める: ここでは光・境界線などを #fx や地図の画素で確かめるので、
+  // 自動で出るアイコンがたまたま測る点に重ならないように（アイコンは tools/e2e-hint.cjs で確かめる）
+  await page.evaluate(() => PrefPuzzle.debug.autoHints(false));
   const api = (fn, arg) => page.evaluate(fn, arg);
   const h = {
     page, context, errors, outside, api,
@@ -522,6 +525,8 @@ const sameView = (a, b) => near(a.s, b.s, 1e-6) && Math.abs(a.tx - b.tx) < 0.01 
     info = await h.info();
     check(info.round === 60 && info.pending === null && (await h.stored()) === '60' && (await h.buttonText()) === 'Lv60', '途中で今の回のレベルを選ぶと、予約を取り消す（確認なし）');
     // 保存の続き: 読み込み直すと保存したレベルから
+    // （保存の直後に読み込み直すと、マシンが重いときに Chromium の localStorage の書き込みが新しいページにまだ届かないことがあるので少し待つ）
+    await sleep(500);
     await h.page.reload();
     await h.api(() => PrefPuzzle.ready);
     check((await h.info()).round === 60, '読み込み直すと、保存したレベル（60）から始まる');
