@@ -5,7 +5,7 @@
 //   [A] iPad Safari の再生制限を再現（file://、指で操作）
 //       レベル1: 指を置いただけでは何も鳴らない／最初の操作がタップでも、指を離した瞬間にその国の音フックが鳴る／
 //       小さなぶれはタップ／続けてタップできる／指を動かすとドラッグで hold（音フックは止まる）・自動ズームは今まで通り／
-//       はめても音フックは鳴らない（placed だけ）／動かしてから元の場所で離すのはドラッグ／違う場所で離すと励まし／
+//       はめても音フックは鳴らない（カチッ（BRIEF7）と placed だけ）／動かしてから元の場所で離すのはドラッグ／違う場所で離すと励まし／
 //       OFF で鳴っている音フックが止まり、OFF の間は鳴らない
 //       レベル40（自動ズームなし）: 全40か国をタップしてどれもその国の音フック、指で運んではめて完成させても音フックは鳴らない
 //   [B] ふつうの Chromium・HTTP 配信（公開ページ相当、マウス、レベル70）: 40本がブラウザで読み込め長さが台帳どおり、
@@ -318,8 +318,9 @@ const later = (f) => (audible(f) ? '' : '（まだ audio/ に無いので無音�
     await sleep(100);
     log = await h.vlog();
     media = await h.media();
-    check((await h.status()).placed === 1 && kinds(log) === `hook:${p.order} hold:${p.order} placed:${p.order}` && requested(media, FILES.placed[p.order]),
-      `はめると知識フレーズ（placed）だけを鳴らし、音フックは鳴らさない（要求: ${kinds(log)}）` + later(FILES.placed[p.order]));
+    // BRIEF7 以降は、はまった瞬間にカチッ（snap）を先に頼み、placed はカチッが鳴り終わってから（音フックは今まで通り鳴らさない）
+    check((await h.status()).placed === 1 && kinds(log) === `hook:${p.order} hold:${p.order} snap placed:${p.order}` && requested(media, FILES.placed[p.order]),
+      `はめるとカチッ（BRIEF7）の後に知識フレーズ（placed）を鳴らし、音フックは鳴らさない（要求: ${kinds(log)}）` + later(FILES.placed[p.order]));
 
     // ドラッグしてトレイの元の場所に戻して離す → タップではない（音フックも励ましも鳴らない）
     await h.clearLog();
