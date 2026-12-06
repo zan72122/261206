@@ -17,12 +17,21 @@
 //     全40か国が全体表示〜最大拡大の各倍率で 正解位置ではまる／許容内のずれではまる／国1つ分ずれるとはまらない／
 //     他の対象国と日本の位置ではまらない
 //   - トレイ: 全40か国が4枠の均一表示に収まる
-//   - 外部リソース・音: index.html と js/ に外部 URL・音を出す API がない。読み込み順が data → geo → kana → game
-import { readFileSync, readdirSync } from 'node:fs';
+//   - 外部リソース・音: index.html と js/ に外部 URL がない。音を出すのは js/voice.js の HTMLAudio だけ
+//     （BRIEF2 が BRIEF.md の「音なし」を上書き。Web Audio・読み上げは使わない）。
+//     読み込み順が data → voice_files → geo → kana → voice → game。固定UIは「あ」と音声ボタンの2つだけで、重ならない
+//   - 音声（BRIEF2）: data/voice_files.js が正本の voice/production_manifest.json から作った一覧と同じ。
+//     manifest の40か国の order・ISO・声色が voice/VOICE_ASSIGNMENT.md の表と GeoJSON の order と一致し、
+//     ファイル名が {order2桁}_{声色}_{hold|placed}。励まし5本・完成2本の声色も表どおり。合計87本。
+//     audio/ にあるファイルはすべて一覧に載っている名前の MP3。励まし5本は audio/ にあり、pref-puzzle の MP3 と同一。
+//     hold/placed/complete の82本は後日追加なので、無くても NG にしない（--strict-audio を付けると87本すべて必須）
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { buildVoiceList } from './build-voice-list.mjs';
 
 const require = createRequire(import.meta.url);
 const Geo = require('../js/geo.js');
+const strictAudio = process.argv.includes('--strict-audio');
 
 const errors = [];
 const ok = (cond, msg) => { if (!cond) errors.push(msg); };
@@ -149,7 +158,7 @@ for (const c of world.targets) {
   }
 }
 
-// 7. 外部リソース・音・読み込み順
+// 7. 外部リソース・音・読み込み順・固定UI
 const html = readFileSync(here('index.html'), 'utf8');
 const jsFiles = readdirSync(here('js')).filter((f) => f.endsWith('.js'));
 const code = jsFiles.map((f) => readFileSync(here('js/' + f), 'utf8'));
@@ -157,17 +166,111 @@ ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'index.html に外部 UR
 ok(!/@import|url\(\s*["']?https?:/i.test(html), 'index.html の CSS に外部リソースがある');
 for (const [i, t] of code.entries()) {
   ok(!/https?:\/\//.test(t), `js/${jsFiles[i]} に外部 URL がある`);
-  ok(!/\b(AudioContext|webkitAudioContext|new Audio|speechSynthesis|SpeechSynthesis)\b|\.play\(/.test(t), `js/${jsFiles[i]} に音を出すコードがある`);
+  ok(!/\b(AudioContext|webkitAudioContext|speechSynthesis|SpeechSynthesis)\b/.test(t), `js/${jsFiles[i]} に Web Audio・読み上げのコードがある`);
+  if (jsFiles[i] !== 'voice.js') ok(!/\bnew\s+(window\.)?Audio\b|\.play\(/.test(t), `js/${jsFiles[i]} に音を出すコードがある（音を出すのは voice.js だけ）`);
 }
+ok(jsFiles.includes('voice.js'), 'js/voice.js がない');
+const voiceJs = jsFiles.includes('voice.js') ? readFileSync(here('js/voice.js'), 'utf8') : '';
+ok(/var BASE = 'audio\/';/.test(voiceJs), '音声を audio/ の相対パスで読み込んでいない');
 const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((x) => x[1]);
-ok(JSON.stringify(scripts) === JSON.stringify(['data/world_countries_simplified.js', 'js/geo.js', 'js/kana.js', 'js/game.js']), '読み込み順が想定外: ' + scripts.join(', '));
-ok((html.match(/<button/g) || []).length === 1 && html.includes('id="kana-toggle"'), '固定のボタンが「あ」1つだけになっていない');
+ok(JSON.stringify(scripts) === JSON.stringify(['data/world_countries_simplified.js', 'data/voice_files.js', 'js/geo.js', 'js/kana.js', 'js/voice.js', 'js/game.js']), '読み込み順が想定外: ' + scripts.join(', '));
+// 固定UI（BRIEF2 (a)）: 「あ」と音声ボタンの2つだけ。音声ボタンはアイコンのみ・既定 ON。右上に同じ大きさで並び、重ならない
+const buttons = [...html.matchAll(/<button\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)].map((x) => ({ id: x[1], tag: x[0], text: x[2].replace(/<[^>]*>/g, '').trim() }));
+ok((html.match(/<button/g) || []).length === 2 && buttons.length === 2 && buttons.some((b) => b.id === 'kana-toggle') && buttons.some((b) => b.id === 'voice-toggle'),
+  '固定のボタンが「あ」と音声の2つになっていない: ' + buttons.map((b) => b.id).join(', '));
+const vbtn = buttons.find((b) => b.id === 'voice-toggle');
+ok(vbtn && vbtn.text === '' && /<svg/.test(vbtn.tag) && /aria-pressed="true"/.test(vbtn.tag), '音声ボタンがアイコンのみ（文字なし）・既定 ON になっていない');
+const kbtn = buttons.find((b) => b.id === 'kana-toggle');
+ok(kbtn && kbtn.text === 'あ', '「あ」ボタンの文字が変わっている');
+const cssRule = (id) => (html.match(new RegExp('#' + id + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
+const cssPx = (rule, prop) => { const m = rule.match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*(?:calc\\([^+]*\\+\\s*)?(\\d+(?:\\.\\d+)?)px')); return m ? Number(m[1]) : NaN; };
+const btnBox = (id) => { const r = cssRule(id); return { top: cssPx(r, 'top'), right: cssPx(r, 'right'), w: cssPx(r, 'width'), h: cssPx(r, 'height'), fixed: /position:\s*fixed/.test(r) }; };
+const vb = btnBox('voice-toggle'), kb = btnBox('kana-toggle');
+const btnGap = Math.abs(kb.right - vb.right) - Math.max(vb.w, kb.w);
+ok(vb.fixed && kb.fixed && vb.top === kb.top && vb.w === kb.w && vb.h === kb.h && vb.right < kb.right && btnGap >= 8,
+  `右上の2つのボタンの配置が想定外（音声 right ${vb.right}px・「あ」 right ${kb.right}px・幅 ${vb.w}/${kb.w}px・間 ${btnGap}px）`);
+
+// 8. 音声（BRIEF2）: 再生ファイル一覧と正本（manifest・VOICE_ASSIGNMENT.md）・GeoJSON・audio/ の中身
+const manifest = JSON.parse(readFileSync(here('voice/production_manifest.json'), 'utf8'));
+const assignment = readFileSync(here('voice/VOICE_ASSIGNMENT.md'), 'utf8');
+let voiceList = null;
+try { voiceList = buildVoiceList(manifest); } catch (e) { errors.push('manifest から再生ファイル一覧を作れない: ' + e.message); }
+const vfText = readFileSync(here('data/voice_files.js'), 'utf8');
+ok(!/https?:\/\//.test(vfText), 'data/voice_files.js に外部 URL がある');
+const vfm = vfText.match(/window\.WORLD_VOICE_FILES = ([\s\S]*);\s*$/);
+let voiceFiles = null;
+if (!vfm) errors.push('data/voice_files.js の形式が想定外');
+else { try { voiceFiles = JSON.parse(vfm[1]); } catch (e) { errors.push('data/voice_files.js を読めない: ' + e.message); } }
+if (voiceList && voiceFiles) ok(JSON.stringify(voiceFiles) === JSON.stringify(voiceList), 'data/voice_files.js が manifest と一致しない（node tools/build-voice-list.mjs で作り直す）');
+// 声色ロスター（VOICE_ASSIGNMENT.md）: v1〜v7 → ファイル名用表記
+const roster = {};
+for (const r of assignment.matchAll(/^\|\s*(v\d)\s[^|]*\|\s*(v\d_[a-z_]+)\s*\|/gm)) roster[r[1]] = r[2];
+ok(Object.keys(roster).length === 7, `VOICE_ASSIGNMENT.md の声色ロスターを7声色読めない（${Object.keys(roster).length}）`);
+ok(JSON.stringify(Object.values(roster).sort()) === JSON.stringify(Object.keys(manifest.voices || {}).sort()), 'VOICE_ASSIGNMENT.md と manifest の声色が一致しない');
+// 国別割り当て（order 順の表）
+const assign = new Map();
+for (const r of assignment.matchAll(/^\|\s*(\d+)\s*\|\s*([A-Z]{3})\s*\|\s*([^|]+?)\s*\|\s*(v\d)\b[^|]*\|\s*$/gm)) {
+  if (assign.has(Number(r[1]))) errors.push(`VOICE_ASSIGNMENT.md の order ${r[1]} が重複`);
+  assign.set(Number(r[1]), { iso: r[2], name: r[3], voice: roster[r[4]] });
+}
+ok(assign.size === 40, `VOICE_ASSIGNMENT.md の国別割り当てを40か国読めない（${assign.size}）`);
+const mCountries = manifest.countries || [];
+ok(mCountries.length === 40 && new Set(mCountries.map((c) => c.order)).size === 40, 'manifest の countries が order 1〜40 の40か国でない');
+for (const c of mCountries) {
+  const a = assign.get(c.order), g = byOrder.get(c.order);
+  ok(a && a.iso === c.iso_a3 && a.name === c.name && a.voice === c.voice, `order ${c.order}: manifest（${c.iso_a3} ${c.name} ${c.voice}）と VOICE_ASSIGNMENT.md（${a ? a.iso + ' ' + a.name + ' ' + a.voice : 'なし'}）が一致しない`);
+  ok(g && g.iso_a3 === c.iso_a3 && g.name_hiragana === c.name_hiragana, `order ${c.order}: manifest（${c.iso_a3} ${c.name_hiragana}）と GeoJSON（${g ? g.iso_a3 + ' ' + g.name_hiragana : 'なし'}）が一致しない`);
+}
+for (let o = 2; o <= 40; o++) {
+  const v0 = assign.get(o - 1), v1 = assign.get(o);
+  if (v0 && v1) ok(v0.voice !== v1.voice, `order ${o - 1} と ${o} が同じ声色（${v1.voice}）`);
+}
+// 励まし（enc01=v2 …）と完成（v1・v3）の声色
+const encVoices = Object.fromEntries([...assignment.matchAll(/(enc0[1-5])=(v\d)/g)].map((r) => [r[1], roster[r[2]]]));
+const mEnc = manifest.encouragement || [];
+ok(Object.keys(encVoices).length === 5 && mEnc.length === 5, `励ましが5本でない（表 ${Object.keys(encVoices).length}・manifest ${mEnc.length}）`);
+for (const e of mEnc) {
+  ok(encVoices[e.id] === e.voice && e.file === `${e.id}_${e.voice}.wav` && e.source === 'reuse', `${e.id}: 声色・ファイル名・流用の指定が表と一致しない（${e.voice} ${e.file} ${e.source}）`);
+}
+const completeVoices = [...((assignment.match(/完成2本[:：][^\n]*/) || [''])[0].matchAll(/\b(v\d)\b/g))].map((r) => roster[r[1]]).sort();
+const mComplete = manifest.completion || [];
+ok(completeVoices.length === 2 && JSON.stringify(mComplete.map((e) => e.voice).sort()) === JSON.stringify(completeVoices) &&
+  mComplete.every((e) => e.file === `complete_${e.voice}.wav`), '完成2本の声色・ファイル名が表と一致しない');
+ok(manifest.total_files === 87 && manifest.generated_files === 82 && manifest.reuse_files === 5, 'manifest の本数が 87（生成82＋流用5）でない');
+// audio/ の中身
+const audioNames = existsSync(here('audio')) ? readdirSync(here('audio')).filter((f) => !f.startsWith('.')) : [];
+const audioSet = new Set(audioNames);
+const expected = voiceList ? [...Object.values(voiceList.hold), ...Object.values(voiceList.placed), ...voiceList.enc, ...voiceList.complete] : [];
+const expectedSet = new Set(expected);
+ok(expected.length === 87 && expectedSet.size === 87, `再生ファイル一覧が87本（重複なし）でない（${expected.length}・重複なし ${expectedSet.size}）`);
+const unknownAudio = audioNames.filter((f) => !expectedSet.has(f));
+ok(unknownAudio.length === 0, `audio/ に一覧（manifest）に無いファイルがある（名前の間違い？ WAV は入れない）: ${unknownAudio.join(', ')}`);
+const presentAudio = expected.filter((f) => audioSet.has(f));
+const missingAudio = expected.filter((f) => !audioSet.has(f));
+for (const f of presentAudio) {
+  const b = readFileSync(here('audio/' + f));
+  ok(b.length > 1000 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)), `audio/${f} が MP3 でない`);
+}
+if (voiceList) {
+  ok(voiceList.enc.every((f) => audioSet.has(f)), '励まし5本が audio/ にそろっていない: ' + voiceList.enc.filter((f) => !audioSet.has(f)).join(', '));
+  const prefAudio = new URL('../../pref-puzzle/audio/', import.meta.url);
+  if (existsSync(prefAudio)) {
+    for (const f of voiceList.enc) {
+      if (!audioSet.has(f)) continue;
+      const src = new URL(f, prefAudio);
+      ok(existsSync(src) && readFileSync(src).equals(readFileSync(here('audio/' + f))), `audio/${f} が pref-puzzle/audio/ の同名ファイルと同一でない（流用のはず）`);
+    }
+  }
+}
+if (strictAudio) ok(missingAudio.length === 0, `--strict-audio: audio/ に無いファイルが ${missingAudio.length} 本ある: ${missingAudio.slice(0, 5).join(', ')}${missingAudio.length > 5 ? ' …' : ''}`);
 
 // 結果
 console.log(`geojson: ${feats.length} features, ${points} points / 対象 ${targets.length} か国 / 日本 ${japans.length}`);
 console.log(`iPad 横 1366×1024: 地図 ${L.W}×${L.mapH}、全体表示 ${fit.s.toFixed(3)} px/度`);
 console.log('最低サイズ化: ' + mags.map((x) => `${x.name}×${x.mag.toFixed(2)}`).join('、'));
 console.table(r.rows.map((x) => ({ order: x.order, name: x.name, kana: x.kana, parts: x.parts, wrapped: x.wrapped, mag: x.mag, sidePx: x.sidePxAtFit, tolPxFit: x.tolPxMin, tolPxMax: x.tolPxMax, ok: x.ok })));
+console.log(`音声: 一覧 ${expected.length} 本（hold ${voiceList ? Object.keys(voiceList.hold).length : 0}・placed ${voiceList ? Object.keys(voiceList.placed).length : 0}・励まし ${voiceList ? voiceList.enc.length : 0}・完成 ${voiceList ? voiceList.complete.length : 0}）、` +
+  `audio/ にあるもの ${presentAudio.length} 本、まだ無いもの ${missingAudio.length} 本` + (missingAudio.length ? (strictAudio ? '' : '（後日追加。無い間はその場面だけ無音で続行）') : ''));
 if (errors.length) {
   console.log('NG');
   errors.forEach((e) => console.log('  - ' + e));
