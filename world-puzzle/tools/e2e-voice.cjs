@@ -15,7 +15,9 @@
 //      「あ」ボタンとの独立・完成を見る
 //   B. 87本がそろった後の再現（HTTP 配信。まだ無い名前には、テスト用サーバーが励ましの MP3 を代わりに返す）:
 //      持つ・はまる・間違える・完成のすべてで実際に音が鳴る。placed の途中で次を持つと hold が打ち切る。
-//      完成の音は紙吹雪と同時
+//      完成の音は紙吹雪と同時（頼んだ時刻。最後の国のカチッがまだ鳴っていれば、鳴るのはその後）
+//      BRIEF7 以降: はまるとまずカチッ（audio/snap.mp3、声より小さい音量）、placed はカチッが鳴り終わってから。
+//      カチッの細かい確認（すぐ次を持つ・間違い・タップ・OFF・最後の国）は tools/e2e-snap.cjs
 //   C. ふつうの Chromium・HTTP 配信（公開ページ相当、いまの audio/）: audio/ にある MP3 はブラウザで読める、
 //      無いファイルは無音で続行、マウス操作、OFF のまま完成
 //   D. 音声ファイルが1本も読めない（通信を遮断）: それでもゲームが最後まで進む
@@ -98,11 +100,11 @@ function instrument(opts) {
     const src = this.src || '';
     const name = src.startsWith('data:') ? 'silent' : src.split('/').pop();
     if (opts.ios && !unlockedEls.has(this) && !gesture) {
-      window.__plays.push({ src: name, allowed: false, gesture, t: performance.now() });
+      window.__plays.push({ src: name, allowed: false, gesture, t: performance.now(), vol: this.volume });
       return Promise.reject(new DOMException('iOS emulation: user gesture required', 'NotAllowedError'));
     }
     if (opts.ios) unlockedEls.add(this);
-    window.__plays.push({ src: name, allowed: true, gesture, t: performance.now() });
+    window.__plays.push({ src: name, allowed: true, gesture, t: performance.now(), vol: this.volume }); // vol: 鳴らすときの音量（BRIEF7 のカチッは声より小さい）
     return play.apply(this, arguments);
   };
   window.__mediaState = () => window.__media.map((m) => ({ src: (m.src || '').startsWith('data:') ? 'silent' : (m.src || '').split('/').pop(), paused: m.paused, time: m.currentTime }));
@@ -376,9 +378,19 @@ async function open(browser, { url, base, ios = false, blockAudio = false }) {
     check(sounding(await h.media(), FILES.hold[p1.order]), `持つと hold が鳴る（${FILES.hold[p1.order]}、マウスでは最初の1回目から）`);
     await h.holdEnd(await h.target(p1.order));
     await h.waitIdle();
+    // BRIEF7: はまった瞬間にまずカチッ（audio/snap.mp3、約0.37秒）、placed はカチッが鳴り終わってから。placed を頼んだ（play した）のを待ってから見る
+    await h.playOf('src', FILES.placed[p1.order]);
     await sleep(250);
     const placedPlaying = await h.media();
     check((await h.status()).placed === 1 && sounding(placedPlaying, FILES.placed[p1.order]), `はまると placed が鳴る（${FILES.placed[p1.order]}）`);
+    {
+      const pl = await h.plays(), lg = await h.vlog(), vs = await h.vstate();
+      const sp = pl.filter((x) => x.src === 'snap.mp3').slice(-1)[0], pp = pl.filter((x) => x.src === FILES.placed[p1.order]).slice(-1)[0];
+      const pe = lg.filter((e) => e.kind === 'placed' && e.id === p1.order).slice(-1)[0];
+      check(sp && pp && sp.t < pp.t && pe && pe.queued && pe.after === 'ended' && sp.vol === vs.snapVolume && vs.snapVolume < 1 && pp.vol === 1,
+        `はまるとまずカチッ（snap.mp3、音量 ${sp ? sp.vol : '?'}）、placed はカチッが鳴り終わってから音量 1 で（${sp && pp ? Math.round(pp.t - sp.t) : '?'}ms 後、${pe && pe.after}）。` +
+        '同じ <audio> 1個で重ねない（BRIEF7: カチッを先に、placed を妨げない音量で）');
+    }
     // placed の途中で次のピースを持つ → hold が placed を打ち切る
     tray = await h.trayReady();
     const p2 = tray[0];
