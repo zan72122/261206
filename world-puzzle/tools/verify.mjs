@@ -29,7 +29,7 @@
 //   - 音声（BRIEF2）: data/voice_files.js が正本の voice/production_manifest.json から作った一覧と同じ。
 //     manifest の40か国の order・ISO・声色が voice/VOICE_ASSIGNMENT.md の表と GeoJSON の order と一致し、
 //     ファイル名が {order2桁}_{声色}_{hold|placed}。励まし5本・完成2本の声色も表どおり。合計87本。
-//     audio/ にあるファイルはすべて一覧に載っている名前の MP3。励まし5本は audio/ にあり、pref-puzzle の MP3 と同一。
+//     audio/ にあるファイルはすべて一覧に載っている名前の MP3（BRIEF7 のカチッ snap.mp3 は別枠。下の「はまる感触」）。励まし5本は audio/ にあり、pref-puzzle の MP3 と同一。
 //     hold/placed/complete の82本は後日追加なので、無くても NG にしない（--strict-audio を付けると87本すべて必須）
 //   - 音フック（BRIEF4）: hooks/ に GeoJSON の order 1〜40・iso_a3 で決まる {order2桁}_{ISO}.mp3 がちょうど40本（不足・余分・命名違いなし）、
 //     どれも MP3（MPEG1 Layer III・48kHz・モノラル・64kbps）で中身が互いに違い、長さが台帳とほぼ同じ（±0.15秒）。
@@ -46,6 +46,11 @@
 //     同じ国は1回だけ、輪1〜5 の分け方が定義どおり（半球・地域・隣接地域・陸の隣国＋海の向こう）、各輪は近い順の2か国まで、出す順は 輪1→5・同じ輪は遠い国から、
 //     4隅は方向が別々で重心の方向が合い（代用を除く）隅から遠すぎない、どのアイコンも正解の国に重ならず（拡大しても）、アイコン同士も大きく重ならず、
 //     大きさは 30〜52px。時刻の予定（巡と帯）。コード: game.js が #hint に描き、配ったら左端から、はまったら打ち切り、完成で止める
+//   - はまる感触（BRIEF7 世界版）: audio/snap.mp3 があり、MP3（MPEG1 Layer III）の短い音（0.6秒以下）で、pref-puzzle/audio/snap.mp3 と同一（流用）。
+//     声の一覧（manifest の87本）とは別のファイルとして audio/ に置いてよい。コード: voice.js がカチッを SNAP_VOLUME（声の 1 より小さい）で鳴らし、
+//     音声 OFF の間は鳴らさず、カチッの間に頼まれた音（placed など）は鳴り終わるまで待たせ（上限 0.4〜1秒）、OFF にしたら待っている音もやめる。
+//     game.js は はまったとき（finishPlace）の1か所で placed より先にカチッを頼み、戻りの動きと光を始める。光と戻りはピース全体（全ポリゴン pathAll）を
+//     拡大後の表示の形（view.s × mag）で #fx に描く。時間（吸い込まれる 0.1〜0.25秒・戻る 0.15〜0.4秒・光 0.4秒以下）と沈む大きさ（0.8〜1 倍）
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -277,8 +282,10 @@ const audioSet = new Set(audioNames);
 const expected = voiceList ? [...Object.values(voiceList.hold), ...Object.values(voiceList.placed), ...voiceList.enc, ...voiceList.complete] : [];
 const expectedSet = new Set(expected);
 ok(expected.length === 87 && expectedSet.size === 87, `再生ファイル一覧が87本（重複なし）でない（${expected.length}・重複なし ${expectedSet.size}）`);
-const unknownAudio = audioNames.filter((f) => !expectedSet.has(f));
-ok(unknownAudio.length === 0, `audio/ に一覧（manifest）に無いファイルがある（名前の間違い？ WAV は入れない）: ${unknownAudio.join(', ')}`);
+// はまったときのカチッ（BRIEF7）は声の一覧の外の素材。voice.js が名前を固定して鳴らす（確かめるのは「12. はまる感触」）
+const SNAP_FILE = 'snap.mp3';
+const unknownAudio = audioNames.filter((f) => !expectedSet.has(f) && f !== SNAP_FILE);
+ok(unknownAudio.length === 0, `audio/ に一覧（manifest）に無いファイルがある（名前の間違い？ WAV は入れない。カチッ ${SNAP_FILE} は除く）: ${unknownAudio.join(', ')}`);
 const presentAudio = expected.filter((f) => audioSet.has(f));
 const missingAudio = expected.filter((f) => !audioSet.has(f));
 for (const f of presentAudio) {
@@ -773,6 +780,58 @@ const iconInfo = { files: 0, bytes: 0, plans: 0, icons: 0, corners: [], subs: 0,
   ok(/Hints\.fileOf\(/.test(fnBody11(gameJs11, 'hintIcon')), 'お助けアイコン: game.js が hint_icons/ の SVG を読み込んでいない');
 }
 
+// 12. はまる感触（BRIEF7 世界版）
+const snapInfo = { bytes: 0, sec: NaN, volume: NaN, timing: '' };
+{
+  const fnBody12 = (text, name) => { const i = text.indexOf('function ' + name + '('); if (i < 0) return ''; const j = text.indexOf('\n  function ', i + 1); return text.slice(i, j < 0 ? undefined : j); };
+  // 12-1. 素材: audio/snap.mp3 が MP3 の短い音で、都道府県版と同一（BRIEF7「pref-puzzle/audio/snap.mp3 をコピー」）
+  const snapPath = here('audio/' + SNAP_FILE);
+  ok(existsSync(snapPath), `はまる感触: audio/${SNAP_FILE} がない`);
+  if (existsSync(snapPath)) {
+    const b = readFileSync(snapPath);
+    const info = b.length > 1000 ? mp3Info(b) : null;
+    snapInfo.bytes = b.length;
+    snapInfo.sec = info ? info.sec : NaN;
+    ok(info && info.mpeg1 && info.layer3, `はまる感触: audio/${SNAP_FILE} が MP3（MPEG1 Layer III）でない`);
+    ok(info && info.sec > 0.05 && info.sec <= 0.6, `はまる感触: audio/${SNAP_FILE} の長さ（約 ${info ? info.sec.toFixed(2) : '?'} 秒）が短いカチッ（0.6秒以下）でない`);
+    const prefSnap = new URL('../../pref-puzzle/audio/' + SNAP_FILE, import.meta.url);
+    if (existsSync(prefSnap)) ok(readFileSync(prefSnap).equals(b), `はまる感触: audio/${SNAP_FILE} が pref-puzzle/audio/${SNAP_FILE} と同一でない（BRIEF7 は流用）`);
+  }
+  // 12-2. voice.js: カチッの名前・音量（声より小さい）・待たせる上限。OFF の間は鳴らさない。カチッの間に頼まれた音は待たせる。OFF で待っている音もやめる
+  const vol = /var SNAP_VOLUME = ([\d.]+);/.exec(voiceJs), maxMs = /var SNAP_MAX_MS = (\d+);/.exec(voiceJs);
+  snapInfo.volume = vol ? Number(vol[1]) : NaN;
+  ok(new RegExp(`var SNAP_FILE = '${SNAP_FILE.replace('.', '\\.')}';`).test(voiceJs), `はまる感触: voice.js がカチッ（${SNAP_FILE}）を鳴らすようになっていない`);
+  ok(vol && Number(vol[1]) > 0 && Number(vol[1]) < 1, `はまる感触: カチッの音量 SNAP_VOLUME が声（1）より小さくない（${vol ? vol[1] : 'なし'}）`);
+  ok(maxMs && Number(maxMs[1]) >= 400 && Number(maxMs[1]) <= 1000, `はまる感触: カチッの後に待たせる上限 SNAP_MAX_MS が 0.4〜1秒でない（${maxMs ? maxMs[1] : 'なし'}）`);
+  const vSnap = fnBody12(voiceJs, 'snap'), vPlay = fnBody12(voiceJs, 'play'), vStart = fnBody12(voiceJs, 'start'), vEnabled = fnBody12(voiceJs, 'setEnabled');
+  ok(/if \(!enabled\) \{ record\(\{ kind: 'snap'[^}]*muted: true/.test(vSnap), 'はまる感触: 音声 OFF の間もカチッを鳴らしている（OFF では muted で記録するだけのはず）');
+  ok(/if \(snapping\) \{/.test(vPlay) && /queued = \{/.test(vPlay), 'はまる感触: カチッが鳴っている間に頼まれた音（placed など）を待たせていない（カチッを途中で切ってしまう）');
+  ok(/a\.volume = kind === 'snap' \? SNAP_VOLUME : 1/.test(vStart), 'はまる感触: カチッだけ小さく・ほかの音は元の大きさ、になっていない');
+  ok(/halt\(\)/.test(vEnabled) && /\bsnap: snap\b/.test(voiceJs) && /\bstop: halt\b/.test(voiceJs), 'はまる感触: WorldVoice.snap がない、または OFF・停止でカチッの後に待たせている音をやめていない');
+  // 12-3. game.js: はまったとき（finishPlace）の1か所で placed より先にカチッ、戻りと光を同じ瞬間に始める
+  const gameJs12 = readFileSync(here('js/game.js'), 'utf8');
+  const fp = fnBody12(gameJs12, 'finishPlace');
+  const iSnap = fp.indexOf("voice('snap')"), iPlaced = fp.indexOf("voice('placed'");
+  ok((gameJs12.match(/voice\('snap'\)/g) || []).length === 1 && iSnap >= 0 && iPlaced > iSnap,
+    'はまる感触: カチッを頼むのが、はまったとき（finishPlace）の1か所・placed より先、になっていない');
+  ok(/settles\.push\(/.test(fp) && /flashes\.push\(/.test(fp), 'はまる感触: はまったとき（finishPlace）に戻りの動きと光を始めていない');
+  // 光と戻り: ピース全体（全ポリゴン pathAll）を、最低サイズ化した国は拡大後の表示の形（view.s * p.mag）で、#fx（drawFx）に描く
+  const gFlash = fnBody12(gameJs12, 'drawFlash'), gSettle = fnBody12(gameJs12, 'drawSettle'), gShape = fnBody12(gameJs12, 'setShapeTransform'), gFx = fnBody12(gameJs12, 'drawFx');
+  ok(/view\.s \* p\.mag/.test(gShape) && /setShapeTransform\(c, p\)/.test(gFlash) && /\.fill\(p\.pathAll, 'evenodd'\)/.test(gFlash) && /\.stroke\(p\.pathAll\)/.test(gFlash),
+    'はまる感触: 光がピース全体（全ポリゴン）を拡大後の表示の形で光らせていない');
+  ok(/setShapeTransform\(c, p\)/.test(gSettle) && /\.fill\(p\.pathAll, 'evenodd'\)/.test(gSettle) && /drawPiece\(c, p, sc\[0\], sc\[1\], view\.s \* p\.mag, 0, 0, 1, /.test(gSettle),
+    'はまる感触: 戻りの動きがピース全体（全ポリゴン・拡大後の大きさ）になっていない');
+  ok(/drawSettle\(c, /.test(gFx) && /drawFlash\(c, /.test(gFx), 'はまる感触: #fx（drawFx）に戻りと光を描いていない');
+  // 時間と沈む大きさ
+  const num = (name) => { const m = new RegExp('\\b' + name + ' = ([\\d.]+)').exec(gameJs12); return m ? Number(m[1]) : NaN; };
+  const T = { snap: num('SNAP_MS'), settle: num('SETTLE_MS'), flash: num('FLASH_MS'), sink: num('SINK'), sinkPx: num('SINK_PX') };
+  snapInfo.timing = `吸い込まれる ${T.snap}ms・戻る ${T.settle}ms・光 ${T.flash}ms・沈む ${T.sink} 倍まで（輪郭は ${T.sinkPx}px まで）`;
+  ok(T.snap >= 100 && T.snap <= 250, `はまる感触: 吸い込まれる時間 SNAP_MS ${T.snap}ms が 100〜250ms でない`);
+  ok(T.settle >= 150 && T.settle <= 400, `はまる感触: 戻る時間 SETTLE_MS ${T.settle}ms が 150〜400ms でない`);
+  ok(T.flash > 0 && T.flash <= 400, `はまる感触: 光の時間 FLASH_MS ${T.flash}ms が「一瞬」（400ms 以下）でない`);
+  ok(T.sink >= 0.8 && T.sink < 1 && T.sinkPx > 0, `はまる感触: 沈む大きさ SINK ${T.sink}（0.8〜1 未満）・SINK_PX ${T.sinkPx}（> 0）が想定外`);
+}
+
 // 結果
 console.log(`geojson: ${feats.length} features, ${points} points / 対象 ${targets.length} か国 / 日本 ${japans.length}`);
 console.log(`iPad 横 1366×1024: 地図 ${L.W}×${L.mapH}、全体表示 ${fit.s.toFixed(3)} px/度`);
@@ -783,6 +842,8 @@ console.log(`音声: 一覧 ${expected.length} 本（hold ${voiceList ? Object.k
 console.log(`音フック（BRIEF4）: hooks/ ${hookInfo.files} 本（${(hookInfo.bytes / 1024 / 1024).toFixed(2)}MB、長さ約 ` +
   (hookInfo.secs.length ? `${Math.min(...hookInfo.secs).toFixed(2)}〜${Math.max(...hookInfo.secs).toFixed(2)} 秒` : '-') +
   `）・台帳 ${hookRows.length} 行（CC0 ${hookInfo.cc0} / CC-BY ${hookInfo.ccby}）・アプリ内のクレジット ${hookInfo.credits} 件`);
+console.log(`はまる感触（BRIEF7）: audio/${SNAP_FILE} ${snapInfo.bytes} バイト（約 ${isFinite(snapInfo.sec) ? snapInfo.sec.toFixed(2) : '?'} 秒）、` +
+  `カチッの音量 ${snapInfo.volume}（声は 1）、${snapInfo.timing}`);
 console.log('\n難易度（BRIEF3）');
 console.log('西半球の国: ' + hemiRows.filter((h) => h.hemi === 'west').map((h) => h.name).join('、'));
 console.log('自動ズームの倍率（全体表示に対する倍率。L1 地域 → L7 → L13 → L19 半球 → L25 ほぼ全世界）:');
