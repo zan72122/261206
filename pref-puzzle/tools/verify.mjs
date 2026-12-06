@@ -23,6 +23,9 @@
 //   - 県名のひらがな（BRIEF6）: js/kana.js の表が BRIEF6.md「ひらがな表記」と47県すべて一致し、ひらがなだけで、
 //       接尾辞（けん・ふ・と）が付いていない（県名の漢字から「県・府・都」を除いた読みの表をそのまま使う）。
 //       index.html が kana.js を game.js より前に読み、「あ」ボタンと帯を置いている
+//   - やさしいモード（BRIEF8）: 介助がレベル1と同じ最強側（ズーム・トレイの数・並び・顔ぶれ・境界線・アイコン）で、
+//       どのレベル（1〜99）の設定にもやさしいモードの印が付いていない。吸着の範囲は全47県 × 全体表示〜最大拡大のどの倍率でも
+//       通常のちょうど EASY.snap 倍（2.5〜3倍）で、範囲のすぐ内側ではまり・すぐ外側ではまらない。固定UIはボタン3個のまま
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -354,6 +357,44 @@ const kanaRows = [];
   if ((html.match(/<button /g) || []).length !== 3) errors.push('ひらがな: 固定UIのボタンが3個でない');
 }
 
+// 8. やさしいモード（BRIEF8）
+let easyStat = '';
+{
+  const E = Lv.EASY, P1 = Lv.params(1), PE = Lv.easyParams();
+  if (!(E.snap >= 2.5 && E.snap <= 3)) errors.push(`やさしい: 吸着の倍率 ${E.snap} が BRIEF8 の目安（2.5〜3倍）の外`);
+  if (E.base !== Lv.MIN) errors.push(`やさしい: 介助の元がレベル1でない（${E.base}）`);
+  for (const k of ['zoom', 'glow', 'batch', 'group', 'grouped', 'bias', 'border', 'icons']) {
+    if (JSON.stringify(PE[k]) !== JSON.stringify(P1[k])) errors.push(`やさしい: ${k} がレベル1と違う（${JSON.stringify(PE[k])} / ${JSON.stringify(P1[k])}）`);
+  }
+  if (PE.easy !== true || PE.snap !== E.snap) errors.push('やさしい: easyParams() にやさしいモードの印・吸着の倍率がない');
+  if (PE.zoom === null || PE.batch !== Math.max(...Array.from({ length: 99 }, (_, i) => Lv.params(i + 1).batch))) errors.push('やさしい: 自動ズームなし、またはトレイの数（選択肢）が最多でない');
+  for (let L = 1; L <= 99; L++) { const P = Lv.params(L); if (P.easy || P.snap) errors.push(`やさしい: レベル ${L} の設定にやさしいモードの印が付いている`); }
+  const ratios = [], fitPx = [];
+  for (const p of world.prefs) {
+    for (const sc of scales) {
+      const n = Geo.snapTolerance(p, sc), e = Geo.snapTolerance(p, sc, E.snap);
+      ratios.push(e / n);
+      if (Math.abs(e / n - E.snap) > 1e-9) errors.push(`やさしい: ${p.name} の吸着の範囲が通常の ${E.snap} 倍でない @${sc.toFixed(1)}`);
+      for (const ang of [0, 1.1, 2.3, 3.9, 5.2]) {
+        const ux = Math.cos(ang), uy = Math.sin(ang);
+        if (!Geo.isSnap(p, p.center[0] + ux * e * 0.99, p.center[1] + uy * e * 0.99, sc, E.snap)) errors.push(`やさしい: ${p.name} が範囲のすぐ内側ではまらない @${sc.toFixed(1)}`);
+        if (Geo.isSnap(p, p.center[0] + ux * e * 1.01, p.center[1] + uy * e * 1.01, sc, E.snap)) errors.push(`やさしい: ${p.name} が範囲の外ではまる @${sc.toFixed(1)}`);
+        if (Geo.isSnap(p, p.center[0] + ux * n * 2.4, p.center[1] + uy * n * 2.4, sc)) errors.push(`やさしい: 通常の吸着が変わっている（${p.name}）`);
+      }
+    }
+    // やさしいモードでは持つと自動ズーム（レベル1と同じ、その県の地方を映す）するので、はめるときの倍率はズーム後
+    const z = Lv.zoomView(world, p.id, PE.zoom, mapW, mapH, Math.round(Math.max(24, Math.min(mapW, mapH) * 0.05)), fit * 14);
+    fitPx.push({ name: p.name, n: Geo.snapTolerance(p, z.s) * z.s, e: Geo.snapTolerance(p, z.s, E.snap) * z.s });
+  }
+  fitPx.sort((a, b) => a.e - b.e);
+  const md = fitPx[23];
+  easyStat = `easy: snap ×${E.snap}（持って自動ズームした表示で ${fitPx[0].e.toFixed(0)}px ${fitPx[0].name}〜${fitPx[46].e.toFixed(0)}px ${fitPx[46].name}、中央 ${md.e.toFixed(0)}px。通常は ${fitPx[0].n.toFixed(0)}〜${fitPx[46].n.toFixed(0)}px） batch=${PE.batch} zoom=${PE.zoom} border=${PE.border.mode} icons=${PE.icons.band}`;
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  if (!/<button id="level-toggle"[^>]*>[\s\S]*?<span class="easy-label"><\/span><\/button>/.test(html)) errors.push('やさしい: Lv ボタンに「やさしい」を出す場所（.easy-label）がない');
+  const lvJs = readFileSync(new URL('../js/level.js', import.meta.url), 'utf8');
+  if (!/LONG_MS\s*=\s*\d+/.test(lvJs) || !/Game\.setEasy\(/.test(lvJs)) errors.push('やさしい: level.js に Lv ボタンの長押しでの切り替えがない');
+}
+
 console.table(r.rows.map((x) => ({
   id: x.id, name: x.name, parts: x.parts, pieceParts: x.pieceParts, sizeKm: x.sizeKm,
   'tol km (min〜max)': `${x.tolKmMin}〜${x.tolKmMax}`, checks: x.checks, ok: x.ok,
@@ -364,6 +405,7 @@ console.table(lvRows);
 console.table(hintRows);
 console.log(`hint icons: plans=${hintPlans} icons=${hintIcons} (47県 × 8表示 × 1〜3巡目)`);
 console.log(`kana: ${kanaRows.map((x) => x.id + x.kana).join(' ')}`);
+console.log(easyStat);
 console.log(`hooks: files=${hookFiles.length} (${(hookBytes / 1024 / 1024).toFixed(1)}MB) manifest=${hookRows.length} CC0=${hookRows.filter((x) => x.license === 'CC0').length} CC-BY=${hookRows.filter((x) => x.license === 'CC-BY').map((x) => x.pref).join('・')}`);
 if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} snap=${voice.snap} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
 
@@ -372,4 +414,4 @@ if (errors.length) {
   errors.forEach((e) => console.error(' - ' + e));
   process.exit(1);
 }
-console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・自動提示のペースと囲みの巡）・県名のひらがな（BRIEF6 の表）を確認しました');
+console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・自動提示のペースと囲みの巡）・県名のひらがな（BRIEF6 の表）・やさしいモード（介助と吸着の範囲）を確認しました');

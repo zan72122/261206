@@ -26,6 +26,10 @@
  *   L67–99 後半  近づき6つ → 2巡目までは囲みの一歩手前で止め、3巡目から4隅を囲む
  * どこに出すか（遠い県 → 近い県 → 4隅）は hints.js、いつ・どのピースを出すかは game.js。
  *
+ * やさしいモード（BRIEF8、2歳向け）はレベルとは別の独立モード（easyParams）。介助はレベル1と同じ最強側
+ *（自動ズーム・トレイ8個・大きい県から・境界線あり・お助けアイコンは前半）に、強い吸着（通常の EASY.snap 倍の範囲で
+ * はまる）と、ドラッグ中に正解の位置が近さに応じて光る介助（game.js）を足したもの。レベルの進み・保存には関わらない。
+ *
  * 外した易化は以後ずっと外したまま（どの軸も、レベルが上がって易しくなることはない）。
  * はまった県の境界線はどのレベルでも描く（はまった県とまだの県の境目は色の違いで元々見えているので、
  * 正解の手がかりにはならない。完成した地図はどのレベルでもいつもの見た目になる）。
@@ -133,6 +137,20 @@
       }
     }
     return null;
+  }
+
+  /*
+   * やさしいモード（BRIEF8）。レベル1〜99 とは別の独立モードで、レベルの進み・保存には関わらない。
+   *   base : 介助の元にするレベル（最強側 = レベル1。自動ズームあり・トレイ8個・大きい県から・境界線あり・アイコンは前半）
+   *   snap : 吸着の範囲を通常（geo.js の snapTolerance）の何倍にするか（BRIEF8 の目安 2.5〜3倍）
+   * 出題順も base のレベルで作る（makeOrder(EASY.base)）。
+   */
+  var EASY = { base: MIN, snap: 2.75 };
+  function easyParams() {
+    var p = params(EASY.base);
+    p.easy = true;
+    p.snap = EASY.snap;
+    return p;
   }
 
   // ---------- 出題順（並び・顔ぶれ） ----------
@@ -295,6 +313,8 @@
     ICON_PACE: ICON_PACE,
     clampLevel: clampLevel,
     params: params,
+    EASY: EASY,
+    easyParams: easyParams,
     makeOrder: makeOrder,
     zoomBoxes: zoomBoxes,
     zoomView: zoomView,
