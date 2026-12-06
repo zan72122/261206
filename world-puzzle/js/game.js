@@ -1,5 +1,12 @@
 /*
- * game.js — 世界・有名40か国 型あわせ本体（音なし・ヒントなし・上端UIなし）。
+ * game.js — 世界・有名40か国 型あわせ本体（ヒントなし・上端UIなし）。
+ *
+ * 音声（BRIEF2。BRIEF.md の「音なし」を上書き）は voice.js（WorldVoice）が鳴らす。ここからは場面を知らせるだけ:
+ *   持ったとき（grab）… その国の hold / はまったとき（finishPlace）… その国の placed /
+ *   地図の違う場所で離したとき（release）… 励まし（トレイの上に戻しただけ・中断のときは鳴らさない） /
+ *   完成（紙吹雪が出るのと同時、stepConfetti）… 完成の音。最後の国は placed の代わりに完成の音
+ *   （placed を鳴らしても 0.3秒後の完成の音で打ち切られるため）。
+ *   音声が読み込めない・voice.js が無いときも、遊びは何も変わらない。
  *
  * 描画は Canvas 3層:
  *   #map  … 地図（土台はグレー、日本と、はまった国は緑）。画面より一回り大きく描いておき、
@@ -35,6 +42,13 @@
     var K = window.WorldKana;
     if (!K || typeof K[kind] !== 'function') return;
     try { K[kind](arg); } catch (_) { /* 表示なしで続行 */ }
+  }
+
+  // 音声（voice.js / BRIEF2）。読み込まれていなくても、例外が起きてもゲームは止めない
+  function voice(kind, arg) {
+    var V = window.WorldVoice;
+    if (!V || typeof V[kind] !== 'function') return;
+    try { V[kind](arg); } catch (_) { /* 無音で続行 */ }
   }
 
   var COLORS = {
@@ -84,6 +98,7 @@
   var flashes = [];
   var confetti = null;
   var confettiCount = 0; // 検証用: 紙吹雪を出した回数
+  var confettiAt = 0;    // 検証用: 紙吹雪が出はじめた時刻（完成の音を頼んだ時刻）
   var dirty = { map: true, tray: true, fx: true };
   var mapForce = false;  // はまった国が増えた（重ね順が変わる）ので地図を描き直す
   var fxPrev = null;     // 前フレームに #fx へ描いた範囲
@@ -283,6 +298,7 @@
       to: { dx: toDx, dy: toDy, s: s1 }
     };
     kana('show', c.kana);
+    voice('hold', c.order);
     dirty.tray = dirty.fx = true;
     schedule();
   }
@@ -312,10 +328,12 @@
   // 指を離した: 近ければはめる、違えばトレイに戻す
   function release(cancelled) {
     var a = active, t = now(), pose = heldPose(t), ok = false;
-    if (!cancelled && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH) {
+    var overMap = !cancelled && pose.x >= 0 && pose.x <= L.W && pose.y >= 0 && pose.y < L.mapH;
+    if (overMap) {
       var w = toWorld(pose.x, pose.y);
       ok = Geo.isSnap(a.country, w[0], w[1], view.s);
     }
+    if (overMap && !ok) voice('miss'); // 地図の違う場所で離した（トレイの上に戻しただけ・中断のときは鳴らさない）
     a.phase = ok ? 'snap' : 'return';
     a.t0 = t;
     a.start = pose;
@@ -362,6 +380,8 @@
     kana('show', a.country.kana);
     dirty.map = dirty.tray = dirty.fx = true;
     var batchDone = game.batch.every(function (i) { return i.state === 'placed'; });
+    // 最後の国は placed ではなく、紙吹雪と同時に完成の音（stepConfetti）
+    if (!(batchDone && game.next >= game.order.length)) voice('placed', a.country.order);
     if (batchDone) {
       if (game.next < game.order.length) game.dealAt = t + DEAL_DELAY;
       else complete(t);
@@ -387,7 +407,7 @@
     if (k >= 1) { view.s = A.fit.s; view.tx = A.fit.tx; view.ty = A.fit.ty; viewAnim = null; }
   }
 
-  // ---------- confetti（完成時のお祝い。文字なし・音なし） ----------
+  // ---------- confetti（完成時のお祝い。文字なし。音は出しはじめに完成の音声を1本） ----------
   function makeConfetti(t0) {
     var W = L.W, H = L.H, u = Math.max(0.6, Math.min(W, H) / 1024);
     var n = Math.round(clamp((W * H) / 5500, 120, 320));
@@ -422,7 +442,9 @@
   }
 
   function stepConfetti(t) {
-    var C = confetti, dt = clamp((t - C.last) / 1000, 0, 0.05);
+    var C = confetti;
+    if (!C.voiced && t >= C.t0) { C.voiced = true; confettiAt = t; voice('complete'); } // 紙吹雪が出るのと同時に完成の音（BRIEF2 仕様4）
+    var dt = clamp((t - C.last) / 1000, 0, 0.05);
     C.last = t;
     var g = 1500 * (L.H / 1024), term = 230 * Math.sqrt(L.H / 1024), alive = 0, ts = t / 1000;
     C.parts.forEach(function (p) {
@@ -1054,6 +1076,7 @@
       isIdle: function () { return !active && !game.dealAt; },
       hasConfetti: function () { return !!confetti; },
       confettiCount: function () { return confettiCount; },
+      confettiAt: function () { return confettiAt; },
       // 描画の負荷計測[ms/回]。ブラウザは描画命令を溜めて後で描くことがあるので、1px 読み出して毎回描き切らせる。
       //   mapFull … 地図を全部描き直す（指を止めた／離したとき、国がはまったとき）
       //   mapLow  … パン・ピンチの途中で描いてある範囲が足りなくなったときの軽い描き直し（解像度を下げる）
