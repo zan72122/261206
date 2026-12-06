@@ -19,7 +19,7 @@
 //   - トレイ: 全40か国が、レベルで決まる 4〜8 枠のどの数でも均一表示に収まる
 //   - 外部リソース・音: index.html と js/ に外部 URL がない。音を出すのは js/voice.js の HTMLAudio だけ
 //     （BRIEF2 が BRIEF.md の「音なし」を上書き。Web Audio・読み上げは使わない）。
-//     読み込み順が data → voice_files → hook_credits → geo → difficulty → kana → voice → game → level。
+//     読み込み順が data → voice_files → hook_credits → geo → difficulty → hints → kana → voice → game → level。
 //     固定UIは音声・「あ」・レベルのボタンの3つだけで（BRIEF3）、重ならない
 //   - 難易度（BRIEF3）: js/difficulty.js の地域区分・隣接地域が BRIEF3.md の表と一致し、40か国＋日本を1つずつ含む。
 //     半球は面積最大ポリゴンの重心経度で決まる。レベル1〜99 の配分（付録）どおりの値で、どの軸もレベルが上がって易しくならない
@@ -38,6 +38,14 @@
 //     内訳が台帳の「ライセンス内訳」の行と一致。data/hook_credits.js（アプリ内に出すクレジット）が台帳から作ったものと一致し、
 //     CC-BY の全件を載せている。コード: 音フックは voice.js が hooks/ から鳴らし、game.js はタップ（release のタップの経路）でだけ鳴らす
 //     （はまったとき finishPlace では鳴らさない、hold はドラッグを始めたとき startDrag）。level.js がクレジットを出す（リンクにしない）
+//   - お助けアイコン（BRIEF5 世界版・BRIEF5R）: BRIEF5.md の対応表（40行、なし = パキスタン・ナイジェリア）と js/hints.js の題材が一致。
+//     hint_icons/ に icon_{order2桁}.svg がちょうど38本（18・34 はなし。余分・命名違いなし）とコンタクトシート。どの SVG も 64×64 で、
+//     外部参照・文字・スクリプトなし、タグと引用符が対応し、共通の輪郭色と白いふちがあり、中身が互いに違う。コンタクトシートは38枚を 48×48px で載せる。
+//     提示の設定（params().icons）: 固定ペース 1秒・1.5秒・2秒、各輪2か国まで、囲みまで行くのは L1–33 毎回・L34–66 2巡目から・L67–99 3巡目から（単調）。
+//     置き場所（js/hints.js の plan を iPad 横の全体表示で全40か国）: アイコンのある国の上だけ（正解の国・日本・パキスタン・ナイジェリア・対象外には出さない）、
+//     同じ国は1回だけ、輪1〜5 の分け方が定義どおり（半球・地域・隣接地域・陸の隣国＋海の向こう）、各輪は近い順の2か国まで、出す順は 輪1→5・同じ輪は遠い国から、
+//     4隅は方向が別々で重心の方向が合い（代用を除く）隅から遠すぎない、どのアイコンも正解の国に重ならず（拡大しても）、アイコン同士も大きく重ならず、
+//     大きさは 30〜52px。時刻の予定（巡と帯）。コード: game.js が #hint に描き、配ったら左端から、はまったら打ち切り、完成で止める
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -47,6 +55,7 @@ import { parseManifest as parseHookManifest, creditsFrom as hookCreditsFrom, CC0
 const require = createRequire(import.meta.url);
 const Geo = require('../js/geo.js');
 const Lv = require('../js/difficulty.js');
+const Hints = require('../js/hints.js');
 const strictAudio = process.argv.includes('--strict-audio');
 
 const errors = [];
@@ -189,7 +198,7 @@ ok(jsFiles.includes('voice.js'), 'js/voice.js がない');
 const voiceJs = jsFiles.includes('voice.js') ? readFileSync(here('js/voice.js'), 'utf8') : '';
 ok(/var BASE = 'audio\/';/.test(voiceJs), '音声を audio/ の相対パスで読み込んでいない');
 const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((x) => x[1]);
-ok(JSON.stringify(scripts) === JSON.stringify(['data/world_countries_simplified.js', 'data/voice_files.js', 'data/hook_credits.js', 'js/geo.js', 'js/difficulty.js', 'js/kana.js', 'js/voice.js', 'js/game.js', 'js/level.js']), '読み込み順が想定外: ' + scripts.join(', '));
+ok(JSON.stringify(scripts) === JSON.stringify(['data/world_countries_simplified.js', 'data/voice_files.js', 'data/hook_credits.js', 'js/geo.js', 'js/difficulty.js', 'js/hints.js', 'js/kana.js', 'js/voice.js', 'js/game.js', 'js/level.js']), '読み込み順が想定外: ' + scripts.join(', '));
 // 固定UI（BRIEF2 (a)・BRIEF3）: 音声・「あ」・レベルの3つだけ。音声ボタンはアイコンのみ・既定 ON。右上に同じ高さで並び、重ならない
 const buttons = [...html.matchAll(/<button\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)].map((x) => ({ id: x[1], tag: x[0], text: x[2].replace(/<[^>]*>/g, '').trim() }));
 ok((html.match(/<button/g) || []).length === 3 && buttons.length === 3 && ['voice-toggle', 'kana-toggle', 'level-toggle'].every((id) => buttons.some((b) => b.id === id)),
@@ -573,6 +582,197 @@ const hookInfo = { files: 0, bytes: 0, secs: [], credits: 0 };
     '音フック: level.js がクレジット（台帳の表記）を表示していない、またはリンクにしている');
 }
 
+// 11. お助けアイコン（BRIEF5 世界版・BRIEF5R）
+const iconRows = [];
+const iconInfo = { files: 0, bytes: 0, plans: 0, icons: 0, corners: [], subs: 0, sizes: [], prepMs: 0, planMs: 0 };
+{
+  const fnBody11 = (text, name) => { const i = text.indexOf('function ' + name + '('); if (i < 0) return ''; const j = text.indexOf('\n  function ', i + 1); return text.slice(i, j < 0 ? undefined : j); };
+  const pad2 = (o) => String(o).padStart(2, '0');
+  const ORDERS = Hints.iconOrders();
+  const hostSet = new Set(ORDERS);
+
+  // 11-1. BRIEF5.md の対応表（order 1〜40。なし = 18 パキスタン・34 ナイジェリア）と js/hints.js の題材
+  const brief5 = existsSync(here('BRIEF5.md')) ? readFileSync(here('BRIEF5.md'), 'utf8') : '';
+  const table5 = (brief5.split('## アイコン対応表')[1] || '').split('\n## ')[0];
+  const rows5 = [];
+  for (const line of table5.split('\n')) {
+    const r = line.match(/^\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|/);
+    if (r) rows5.push({ order: Number(r[1]), name: r[2], subject: r[3] });
+  }
+  ok(rows5.length === 40 && rows5.every((r, i) => r.order === i + 1), `お助けアイコン: BRIEF5.md の対応表を order 1〜40 の40行で読めない（${rows5.length} 行）`);
+  const none5 = rows5.filter((r) => /なし/.test(r.subject)).map((r) => r.order);
+  ok(JSON.stringify(none5) === '[18,34]', `お助けアイコン: BRIEF5.md の「なし」が パキスタン(18)・ナイジェリア(34) でない: ${none5.join(',')}`);
+  for (const r of rows5) {
+    const g = byOrder.get(r.order), mine = Hints.SUBJECTS[r.order];
+    ok(g && g.name_ja === r.name, `お助けアイコン order ${r.order}: BRIEF5 の国名 ${r.name} が GeoJSON（${g && g.name_ja}）と一致しない`);
+    if (none5.includes(r.order)) ok(mine === null && !Hints.hasIcon(r.order), `お助けアイコン order ${r.order}（${r.name}）: アイコンなしのはずが hints.js に題材がある`);
+    else ok(mine === r.subject || (mine && Hints.CHANGED[r.order] === r.subject), `お助けアイコン order ${r.order}（${r.name}）: hints.js の題材「${mine}」が対応表の「${r.subject}」と違う（変えたときは CHANGED に記録）`);
+  }
+  ok(ORDERS.length === 38 && !hostSet.has(18) && !hostSet.has(34), `お助けアイコン: アイコンのある国が38か国（18・34 を除く）でない（${ORDERS.length}）`);
+
+  // 11-2. hint_icons/ のファイル: icon_{order2桁}.svg がちょうど38本（18・34 はなし）＋コンタクトシート
+  const dirNames = existsSync(here('hint_icons')) ? readdirSync(here('hint_icons')).filter((f) => !f.startsWith('.')).sort() : [];
+  const wantIcons = ORDERS.map((o) => `icon_${pad2(o)}.svg`);
+  const missingIcons = wantIcons.filter((f) => !dirNames.includes(f));
+  const extraIcons = dirNames.filter((f) => !wantIcons.includes(f) && !/^contact_sheet(@2x)?\.(html|png)$/.test(f));
+  ok(missingIcons.length === 0, `お助けアイコン: hint_icons/ に無いアイコン（命名は icon_{order2桁}.svg）: ${missingIcons.join(', ')}`);
+  ok(extraIcons.length === 0, `お助けアイコン: hint_icons/ に余分・命名違いのファイルがある（18・34 はアイコンなし）: ${extraIcons.join(', ')}`);
+  ok(ORDERS.every((o) => Hints.fileOf(o) === `hint_icons/icon_${pad2(o)}.svg`), 'お助けアイコン: hints.js の fileOf が hint_icons/icon_{order2桁}.svg でない');
+
+  // 11-3. 各 SVG: 64×64、外部参照・文字・スクリプトなし、タグ・引用符の対応、共通の輪郭色と白いふち、中身が互いに違う
+  const HEAD = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">';
+  const shaOf = new Map();
+  for (const f of wantIcons) {
+    if (!dirNames.includes(f)) continue;
+    const t = readFileSync(here('hint_icons/' + f), 'utf8');
+    iconInfo.files++;
+    iconInfo.bytes += Buffer.byteLength(t);
+    const shapes = (t.match(/<(path|circle|ellipse|rect|polygon|polyline|line)\b/g) || []).length;
+    const closed = (t.match(/<(path|circle|ellipse|rect|polygon|polyline|line)\b[^>]*\/>/g) || []).length;
+    ok(t.startsWith(HEAD) && t.trim().endsWith('</svg>') && (t.match(/<svg\b/g) || []).length === 1, `お助けアイコン: hint_icons/${f} が 64×64 の SVG 1つの形でない`);
+    ok(!/<(image|script|text|foreignObject|style|use|a)\b|href|url\(|@import|https?:\/\/(?!www\.w3\.org\/2000\/svg")/i.test(t), `お助けアイコン: hint_icons/${f} に外部参照・文字・スクリプトがある`);
+    ok((t.match(/<g\b/g) || []).length === (t.match(/<\/g>/g) || []).length && shapes > 0 && shapes === closed && (t.match(/"/g) || []).length % 2 === 0,
+      `お助けアイコン: hint_icons/${f} のタグか引用符の対応が崩れている（図形 ${shapes}・閉じた図形 ${closed}）`);
+    ok(/stroke="#2b2320"/.test(t) && /stroke="#ffffff"/.test(t), `お助けアイコン: hint_icons/${f} に共通の輪郭色（#2b2320）か白いふちがない（絵のタッチの統一）`);
+    ok(Buffer.byteLength(t) <= 6000, `お助けアイコン: hint_icons/${f} が大きすぎる（${Buffer.byteLength(t)} バイト。細かい描き込みは禁止）`);
+    const h = createHash('sha1').update(t).digest('hex');
+    if (shaOf.has(h)) errors.push(`お助けアイコン: hint_icons/${f} が ${shaOf.get(h)} と同じ中身`);
+    shaOf.set(h, f);
+  }
+
+  // 11-4. コンタクトシート（48×48px で38枚。18・34 は載せない。外部 URL なし）
+  const sheetPath = here('hint_icons/contact_sheet.html');
+  const sheet = existsSync(sheetPath) ? readFileSync(sheetPath, 'utf8') : '';
+  ok(sheet !== '', 'お助けアイコン: hint_icons/contact_sheet.html がない');
+  const imgs = [...sheet.matchAll(/<img src="([^"]+)" width="(\d+)" height="(\d+)"/g)];
+  const at48 = new Set(imgs.filter((m) => m[2] === '48' && m[3] === '48').map((m) => m[1]));
+  ok(wantIcons.every((f) => at48.has(f)) && [...at48].every((f) => wantIcons.includes(f)), `お助けアイコン: コンタクトシートが38枚すべてを 48×48px で載せていない（${at48.size} 枚）`);
+  ok(!/icon_(18|34)\.svg/.test(sheet) && !/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(sheet), 'お助けアイコン: コンタクトシートにアイコンなしの国の画像か外部 URL がある');
+
+  // 11-5. 提示の設定（difficulty.js の params().icons）: 固定ペース、各輪2か国まで、囲みまで行く巡はレベル帯で決まり、レベルが上がって易しくならない
+  ok(LVS.every((n) => { const c = P(n).icons; return c && c.start === 1000 && c.step === 1500 && c.hold === 2000 && c.perRing === 2; }) && Hints.PER_RING === 2,
+    'お助けアイコン: ペースが全レベル同じ固定（1秒で1つ目・1.5秒ごと・最後から2秒）・各輪2か国まで、になっていない');
+  const sfWant = (n) => (n <= 33 ? 1 : n <= 66 ? 2 : 3), bandWant = (n) => (n <= 33 ? 'early' : n <= 66 ? 'mid' : 'late');
+  ok(LVS.every((n) => P(n).icons.surroundFrom === sfWant(n) && P(n).icons.band === bandWant(n)), 'お助けアイコン: 囲みまで行く巡が L1–33 毎回・L34–66 2巡目から・L67–99 3巡目から、になっていない');
+  const badIc = LVS.filter((n, i) => i > 0 && assists[i].icons > assists[i - 1].icons + 1e-9);
+  ok(badIc.length === 0, `お助けアイコン: レベルが上がって囲みが早くなる所がある: L${badIc.join(', L')}`);
+
+  // 11-6. 置き場所と順番（iPad 横 1366×1024 の全体表示。全40か国をそれぞれ正解として）
+  let t0 = Date.now();
+  const hdata = Hints.prepare(world);
+  iconInfo.prepMs = Date.now() - t0;
+  const margin = Hints.MARGIN_PX / fit.s, quadName = ['nw', 'ne', 'se', 'sw'];
+  const mainOf = (c) => c.parts.reduce((m, p) => (!m || p.area > m.area ? p : m), null);
+  const nameOfIso = (iso) => (world.byIso[iso] ? world.byIso[iso].nameJa || iso : iso);
+  for (const T of world.targets) {
+    t0 = Date.now();
+    let pl = null;
+    try { pl = Hints.plan(world, T.order, { s: fit.s }); } catch (e) { errors.push(`お助けアイコン ${T.order} ${T.nameJa}: plan が例外 ${e.message}`); continue; }
+    iconInfo.planMs = Math.max(iconInfo.planMs, Date.now() - t0);
+    const label = `お助けアイコン ${T.order} ${T.nameJa}`;
+    const TD = hdata.byOrder[T.order], all = pl.approach.concat(pl.corners);
+    // 誰の上に出すか: アイコンのある国だけ。正解の国・日本・パキスタン・ナイジェリア・対象外の国には出さない。同じ国は1回だけ
+    ok(all.every((ic) => hostSet.has(ic.order) && ic.order !== T.order && world.byIso[ic.iso] && world.byIso[ic.iso].isTarget), `${label}: 正解の国・アイコンのない国・対象外の国に出している`);
+    ok(new Set(all.map((ic) => ic.iso)).size === all.length, `${label}: 同じ国のアイコンを2回出している`);
+    // 輪の作り方: T 以外のアイコンのある国が、輪1〜5 のどれか1つにちょうど1回ずつ。定義どおり
+    const members = pl.members.flat();
+    ok(members.length === ORDERS.length - (hostSet.has(T.order) ? 1 : 0) && new Set(members).size === members.length && !members.includes(T.iso),
+      `${label}: 輪1〜5 の候補が「T 以外のアイコンのある国」ちょうどでない（${members.length}）`);
+    const rT = Lv.regionOf(T), nextT = Lv.REGIONS[rT].next, hT = Lv.hemiOf(T);
+    const landIcons = (Lv.LAND[T.iso] || []).filter((iso) => world.byIso[iso] && world.byIso[iso].isTarget && hostSet.has(world.byIso[iso].order));
+    ok(JSON.stringify(pl.adjacent.land.slice().sort()) === JSON.stringify(landIcons.slice().sort()), `${label}: 輪5 の陸の隣国が difficulty.js の LAND（アイコンのある国）と合わない`);
+    ok(landIcons.length >= 2 ? !pl.adjacent.sea : true, `${label}: 陸の隣国が2つ以上あるのに海の向こうの国を足している`);
+    if (pl.adjacent.sea) ok(pl.adjacent.sea.gap <= Hints.SEA_MAX + 1e-9 && !landIcons.includes(pl.adjacent.sea.iso) && pl.adjacent.sea.iso !== T.iso, `${label}: 海を挟んで最も近い国（${pl.adjacent.sea.iso}）の選び方が想定外`);
+    pl.members.forEach((list, k) => list.forEach((iso) => {
+      const q = world.byIso[iso], rq = Lv.regionOf(q);
+      const adj = landIcons.includes(iso) || (pl.adjacent.sea && pl.adjacent.sea.iso === iso);
+      const want = adj ? 5 : rq === rT ? 4 : nextT.includes(rq) ? 3 : Lv.hemiOf(q) === hT ? 2 : 1;
+      ok(k + 1 === want, `${label}: ${q.nameJa} が輪${k + 1}（定義では輪${want}）`);
+    }));
+    pl.members.forEach((list) => {
+      const d = list.map((iso) => Math.hypot(world.byIso[iso].center[0] - T.center[0], world.byIso[iso].center[1] - T.center[1]));
+      ok(d.every((x, i) => i === 0 || x >= d[i - 1] - 1e-9), `${label}: 輪の候補が重心距離の近い順に並んでいない`);
+    });
+    // 各輪: 近い順に2か国まで（囲みに使った国・置けずにとばした国を除く）。出す順は 輪1 → 輪5、同じ輪では遠い国から
+    const cornerIsos = new Set(pl.corners.map((c) => c.iso)), skippedIsos = new Set(pl.skipped.map((s) => s.iso));
+    pl.rings.forEach((list, k) => {
+      const want = pl.members[k].filter((iso) => !cornerIsos.has(iso) && !skippedIsos.has(iso)).slice(0, 2);
+      ok(list.length <= 2 && JSON.stringify(list.map((i) => i.iso).sort()) === JSON.stringify(want.slice().sort()),
+        `${label}: 輪${k + 1} に出す国が近い順の2か国（${want.join(',')}）でない（${list.map((i) => i.iso).join(',')}）`);
+      ok(list.every((i) => i.ring === k + 1 && i.kind === 'ring'), `${label}: 輪${k + 1} のアイコンの印が想定外`);
+    });
+    ok(pl.approach.every((ic, i) => i === 0 || ic.ring > pl.approach[i - 1].ring || (ic.ring === pl.approach[i - 1].ring && ic.d <= pl.approach[i - 1].d + 1e-9)),
+      `${label}: 出す順が 輪1 → 輪5（同じ輪では遠い国から）になっていない: ${pl.approach.map((i) => i.ring + i.iso).join(' ')}`);
+    // 4隅: 4つまで、方向は別々で 北西・北東・南東・南西 の順。代用でないものは重心で見てその方向にある。隅から遠すぎない
+    ok(pl.corners.length <= 4 && new Set(pl.corners.map((c) => c.dir)).size === pl.corners.length &&
+      pl.corners.every((c, i) => i === 0 || quadName.indexOf(c.dir) > quadName.indexOf(pl.corners[i - 1].dir)) && pl.corners.every((c) => c.kind === 'corner' && c.ring === 6),
+      `${label}: 4隅の方向が重なるか、順が 北西・北東・南東・南西 でない: ${pl.corners.map((c) => c.dir).join(',')}`);
+    pl.corners.forEach((c) => {
+      if (!c.sub) ok(quadName[Hints.quadrant(T, world.byIso[c.iso])] === c.dir, `${label}: 4隅 ${c.dir} の ${nameOfIso(c.iso)} が、重心で見てその方向にない`);
+      ok(c.cost <= pl.reach + 1e-9, `${label}: 4隅 ${c.dir} の ${nameOfIso(c.iso)} が隅から遠すぎる（${c.cost.toFixed(1)} > ${pl.reach.toFixed(1)}）`);
+    });
+    // 置き場所: 置く国の表示上の形の内側（±180度の国は面積最大ポリゴン、拡大した国ではほかの対象国・日本の上でない）。日本の上でない。
+    // 正解の国に重ならない（hints.js の判定と、別の素朴な確かめの両方）。大きさは 30〜52px。拡大して見ても地図の上で大きくならない
+    for (const ic of all) {
+      const q = world.byIso[ic.iso], QD = hdata.byOrder[ic.order];
+      ok(Hints.inParts(QD.disp, ic.x, ic.y), `${label}: ${q.nameJa} のアイコンの中心がその国の上にない`);
+      if (q.wrapped > 0) ok(Hints.inParts(Hints.dispParts(q, [mainOf(q)]), ic.x, ic.y), `${label}: ±180度をまたぐ ${q.nameJa} のアイコンが面積最大ポリゴンの上にない`);
+      if (q.mag > 1) ok(!world.targets.some((o) => o !== q && Hints.inParts(o.parts, ic.x, ic.y)), `${label}: 最低サイズ化した ${q.nameJa} のアイコンがほかの対象国の上にある`);
+      ok(!world.japan || !Hints.inParts(world.japan.parts, ic.x, ic.y), `${label}: ${q.nameJa} のアイコンが日本（土台）の上にある`);
+      ok(Hints.squareClear(TD.disp, ic.x, ic.y, ic.r, margin), `${label}: ${q.nameJa} のアイコンが正解の国に重なる（hints.js の判定）`);
+      let vin = 0;
+      TD.disp.forEach((p) => p.rings.forEach((r) => { for (let i = 0; i < r.length; i += 2) if (Math.max(Math.abs(r[i] - ic.x), Math.abs(r[i + 1] - ic.y)) < ic.r) vin++; }));
+      const probes = [-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => [ic.x + a * ic.r, ic.y + b * ic.r]));
+      ok(vin === 0 && !probes.some(([x, y]) => Hints.inParts(TD.disp, x, y)), `${label}: ${q.nameJa} のアイコンの正方形に正解の国の形が入る（素朴な確かめ: 頂点 ${vin}）`);
+      ok(ic.px >= Hints.ICON.minPx - 1e-9 && ic.px <= Hints.ICON.maxPx + 1e-9 && Math.abs(ic.r * 2 * fit.s - ic.px) < 1e-6, `${label}: ${q.nameJa} のアイコンの大きさ ${ic.px.toFixed(1)}px が 30〜52px でない`);
+      for (const k of [1.5, 2, 4, 10]) {
+        const s = fit.s * k, r = Hints.iconPx(ic.c, s) / 2 / s;
+        if (r > ic.r + 1e-9) { errors.push(`${label}: ${q.nameJa} のアイコンが ${k} 倍に拡大したとき地図の上で全体表示より大きくなる（正解の国に重なりうる）`); break; }
+      }
+      iconInfo.sizes.push(ic.px);
+    }
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        ok(Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y) >= Hints.OVERLAP * (all[i].r + all[j].r) - 1e-9, `${label}: ${nameOfIso(all[i].iso)} と ${nameOfIso(all[j].iso)} のアイコンが大きく重なる`);
+      }
+    }
+    // 時刻の予定: 1秒で1つ目・1.5秒ごと・最後から2秒。囲みまで行くかはレベル帯と巡で決まり、行かない巡は輪5まで（囲みの一歩手前）
+    for (const [lvN, pass, sur] of [[1, 1, true], [33, 1, true], [34, 1, false], [34, 2, true], [66, 3, true], [67, 1, false], [67, 2, false], [67, 3, true], [99, 4, true]]) {
+      const tl = Hints.timeline(P(lvN).icons, pl, pass);
+      const n = pl.approach.length + (sur ? pl.corners.length : 0);
+      ok(tl.surround === sur && tl.icons.length === n && tl.icons.every((ic, i) => ic.at === 1000 + 1500 * i) && tl.until === (n ? 1000 + 1500 * (n - 1) + 2000 : 1000) &&
+        (sur || tl.icons.every((ic) => ic.kind === 'ring')) && (!sur || tl.icons.slice(pl.approach.length).every((ic) => ic.kind === 'corner')),
+        `${label}: L${lvN} の ${pass} 巡目の予定が想定外（囲み ${tl.surround}、${tl.icons.length} 個、${tl.until}ms）`);
+    }
+    ok(pl.corners.length >= 1, `${label}: 4隅（囲み）のアイコンが1つも置けない`);
+    iconInfo.plans++;
+    iconInfo.icons += all.length;
+    iconInfo.corners.push(pl.corners.length);
+    iconInfo.subs += pl.corners.filter((c) => c.sub).length;
+    const nm = (ic) => nameOfIso(ic.iso);
+    const row = { order: T.order, name: T.nameJa };
+    pl.rings.forEach((list, k) => { row['輪' + (k + 1)] = list.slice().sort((a, b) => b.d - a.d).map(nm).join('・'); });
+    row['囲み'] = pl.corners.map((c) => c.dir + ':' + nm(c) + (c.sub ? '(代)' : '')).join(' ');
+    row['秒'] = ((1000 + 1500 * (all.length - 1) + 2000) / 1000).toFixed(1);
+    iconRows.push(row);
+  }
+  ok(iconInfo.plans === 40, `お助けアイコン: 40か国の置き場所を計算できていない（${iconInfo.plans}）`);
+
+  // 11-7. コード: hints.js は計算だけ（DOM なし）。game.js は #hint に描き、配ったら左端から、はまったら打ち切り、完成で止める。index.html の層と読み込み
+  const hintsJs = existsSync(here('js/hints.js')) ? readFileSync(here('js/hints.js'), 'utf8') : '';
+  const gameJs11 = readFileSync(here('js/game.js'), 'utf8');
+  ok(!/\bdocument\b|getElementById|\bnew Image\b/.test(hintsJs), 'お助けアイコン: js/hints.js が DOM に触れている（計算だけのはず）');
+  ok(/<canvas id="map"><\/canvas>\s*<canvas id="hint"><\/canvas>\s*<canvas id="tray"><\/canvas>/.test(html) && /#hint\s*\{[^}]*pointer-events:\s*none/.test(html),
+    'お助けアイコン: index.html の #hint の層が 地図の上・トレイの下 にない、または触れる');
+  ok(/hintPlaced\(/.test(fnBody11(gameJs11, 'finishPlace')) && /restartHints\(/.test(fnBody11(gameJs11, 'deal')) && /stopHints\(/.test(fnBody11(gameJs11, 'complete')),
+    'お助けアイコン: game.js で はまったら打ち切り（finishPlace）・配ったら左端から（deal）・完成で止める（complete）になっていない');
+  ok(/drawImage\(hintBitmap/.test(fnBody11(gameJs11, 'drawHintSet')) && !/hint/i.test(fnBody11(gameJs11, 'drawFx')) && /hctx/.test(fnBody11(gameJs11, 'drawHintLayer')),
+    'お助けアイコン: game.js がアイコンを #hint 以外（#fx など）に描いている');
+  ok(!/voice\(|kana\(/.test(fnBody11(gameJs11, 'stepHints') + fnBody11(gameJs11, 'beginHints')) && !/grab|startDrag|active\.dragging/.test(fnBody11(gameJs11, 'beginHints')),
+    'お助けアイコン: 自動提示が音声・ひらがな・持つ操作に連動している（音声 ON/OFF・持つ操作で止まったり切り替わったりしないはず）');
+  ok(/Hints\.fileOf\(/.test(fnBody11(gameJs11, 'hintIcon')), 'お助けアイコン: game.js が hint_icons/ の SVG を読み込んでいない');
+}
+
 // 結果
 console.log(`geojson: ${feats.length} features, ${points} points / 対象 ${targets.length} か国 / 日本 ${japans.length}`);
 console.log(`iPad 横 1366×1024: 地図 ${L.W}×${L.mapH}、全体表示 ${fit.s.toFixed(3)} px/度`);
@@ -594,6 +794,13 @@ console.log('易化の強さ（強いほど大きい）: ' + [1, 12, 25, 26, 40,
 console.log('境界線の周辺（陸の隣国は近い順）:');
 console.table(nearRows);
 if (split) console.log(`海岸線と国境の切り分け: 海岸線の辺 ${split.coastEdges}・国境の辺 ${split.innerEdges}（距離 ${split.eps} 度以内を国境）`);
+console.log('\nお助けアイコン（BRIEF5・BRIEF5R）');
+console.log(`hint_icons/: SVG ${iconInfo.files} 本（${(iconInfo.bytes / 1024).toFixed(1)}KB）。iPad 横の全体表示で全${iconInfo.plans}か国の置き場所: アイコン計 ${iconInfo.icons} 個、` +
+  `大きさ ${iconInfo.sizes.length ? Math.min(...iconInfo.sizes).toFixed(0) + '〜' + Math.max(...iconInfo.sizes).toFixed(0) : '-'}px、` +
+  `4隅の数 ${[4, 3, 2, 1, 0].map((n) => `${n}個:${iconInfo.corners.filter((x) => x === n).length}か国`).join(' ')}（うち代用 ${iconInfo.subs}）。` +
+  `下ごしらえ ${iconInfo.prepMs}ms、1か国の計算 最大 ${iconInfo.planMs}ms`);
+console.log('出す順（輪1 遠い → 輪5 隣接 → 囲み。同じ輪は遠い国から。囲みは 前半は毎回・中盤は2巡目から・後半は3巡目から。秒 = 囲みまで行く提示の長さ）:');
+console.table(iconRows);
 if (errors.length) {
   console.log('NG');
   errors.forEach((e) => console.log('  - ' + e));
