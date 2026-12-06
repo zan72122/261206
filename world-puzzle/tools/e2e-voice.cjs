@@ -2,6 +2,8 @@
 //
 //   node tools/e2e-voice.cjs [スクリーンショットの出力先]
 //
+// レベル（BRIEF3）は 40 を保存した状態で開く（自動ズームなし。open() を参照）。
+//
 // audio/ には今、励まし5本（pref-puzzle の流用）だけが入っていて、hold/placed/complete の82本は後日追加される。
 // 再生ファイル一覧（data/voice_files.js）は正本の manifest から作った87本。audio/ にあるかどうかはここで調べ、
 // あるファイルは「実際に鳴る」、まだ無いファイルは「鳴らそうとして、読み込めずに無音で続く」ことを確かめる
@@ -108,6 +110,9 @@ function instrument(opts) {
 
 async function open(browser, { url, base, ios = false, blockAudio = false }) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 1, hasTouch: true });
+  // 難易度（BRIEF3）はレベル 40 で開く（自動ズームなし・出題順は BRIEF.md の固定順。レベル1 の自動ズームは持った後に
+  // 地図が動くので、ここでの「正解の位置まで運ぶ」操作と合わない。難易度ごとの確認は tools/e2e-level.cjs）
+  await context.addInitScript(() => { localStorage.setItem('world-puzzle-level', '40'); });
   await context.addInitScript(instrument, { ios });
   const page = await context.newPage();
   const errors = [], audioReqs = [], outside = [];
