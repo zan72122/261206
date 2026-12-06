@@ -1,11 +1,16 @@
 /*
  * voice.js — 世界40か国パズルの音声（BRIEF2。都道府県版 pref-puzzle の BRIEF2 と同じ方式）。
  *
- *   持ったとき   WorldVoice.hold(order)    … その国の hold（国名＋短い呼びかけ）
+ *   持ったとき   WorldVoice.hold(order)    … その国の hold（国名＋短い呼びかけ）。BRIEF4 以降は、持って指が動いた（ドラッグを始めた）とき
  *   はまったとき WorldVoice.placed(order)  … その国の placed（知識の一言）
  *   間違えたとき WorldVoice.miss()         … 励まし5本からランダム（同じものは2回続けない）
  *   完成したとき WorldVoice.complete()     … 完成2本からランダム（紙吹雪が出るのと同時に game.js から呼ぶ）
+ *   タップしたとき WorldVoice.hook(order, iso) … その国の音フック hooks/{order2桁}_{ISO}.mp3（BRIEF4。例 01_RUS.mp3）
  *
+ * - 音フック（BRIEF4）は hold/placed とは別系統の素材（hooks/ に40本）で、トレイのピースをタップした（動かさずに離した）ときだけ
+ *   game.js から呼ぶ。ドラッグを始めたときは今まで通り hold、はまったときは placed だけ。ファイル名は order と ISO で決まる
+ *   （BRIEF4 で固定。素材を差し替えるときはファイルを置き換えるだけ）。鳴らし方は下の BRIEF2 の音声と同じ:
+ *   共有の <audio> 1個で常に1本、新しい音が始まれば止める、ON/OFF ボタンで OFF の間は鳴らさない、読み込み失敗は無音で続ける。
  * - ファイル名は data/voice_files.js（WORLD_VOICE_FILES）から引く。この一覧は audio/ の中身ではなく、
  *   正本の voice/production_manifest.json から作る（tools/build-voice-list.mjs）。order（GeoJSON の 1〜40）と
  *   hold/placed で1本に決まる。audio/ にまだ置かれていないファイル（hold/placed/complete は後日追加）は
@@ -28,13 +33,15 @@
 
   var FILES = window.WORLD_VOICE_FILES || null;
   var BASE = 'audio/';
+  var HOOK_BASE = 'hooks/';   // 音フック（BRIEF4）
+  var HOOK_COUNT = 40;
   var LOG_MAX = 300;
 
   var el = null;          // 共有の <audio>（DOM には置かない）
   var enabled = true;
   var unlocked = false;
   var lastEnc = -1;
-  var current = null;     // いま鳴らしている（鳴らそうとしている）音 {kind, id, file, entry}
+  var current = null;     // いま鳴らしている（鳴らそうとしている）音 {kind, id, file, path, entry}
   var log = [];           // 検証用: 再生要求の記録
   var errors = 0;         // 読み込めなかった回数（無音で続けた回数）
 
@@ -43,7 +50,7 @@
   // 共有の <audio> がいま current の音を指しているか（解錠用の無音のときは false）
   function isCurrentSrc(a) {
     if (!current || !a) return false;
-    var src = String(a.src || ''), f = current.file;
+    var src = String(a.src || ''), f = current.path;
     return src.length >= f.length && src.slice(-f.length) === f;
   }
 
@@ -119,8 +126,8 @@
     try { el.pause(); } catch (_) { /* noop */ }
   }
 
-  // 新しい音を始める（再生中の音は止める。重ねて鳴らさない）
-  function play(kind, id, file) {
+  // 新しい音を始める（再生中の音は止める。重ねて鳴らさない）。base はフォルダ（省略時は audio/。音フックは hooks/）
+  function play(kind, id, file, base) {
     if (!file) return;
     if (!enabled) { record({ kind: kind, id: id, file: file, muted: true }); return; }
     var entry = { kind: kind, id: id, file: file, unlocked: unlocked };
@@ -128,9 +135,10 @@
     var a = audio();
     if (!a) { entry.rejected = 'NoAudio'; return; }
     stopAudio();
-    current = { kind: kind, id: id, file: file, entry: entry };
+    var path = (base || BASE) + file;
+    current = { kind: kind, id: id, file: file, path: path, entry: entry };
     try {
-      a.src = BASE + file;
+      a.src = path;
     } catch (_) {
       entry.rejected = 'Error';
       return;
@@ -191,9 +199,19 @@
     return FILES && FILES[kind] ? FILES[kind][order] || null : null;
   }
 
+  // 音フックのファイル名（BRIEF4: {order2桁}_{ISO}.mp3。order と ISO は GeoJSON の order 1〜40・iso_a3）
+  function hookFile(order, iso) {
+    order = Number(order);
+    iso = String(iso || '');
+    if (!(order >= 1 && order <= HOOK_COUNT && order === Math.floor(order)) || !/^[A-Z]{3}$/.test(iso)) return null;
+    return (order < 10 ? '0' : '') + order + '_' + iso + '.mp3';
+  }
+
   window.WorldVoice = {
     hold: function (order) { play('hold', order, fileOf('hold', order)); },
     placed: function (order) { play('placed', order, fileOf('placed', order)); },
+    // 音フック（BRIEF4）: タップしたときだけ game.js から呼ぶ
+    hook: function (order, iso) { play('hook', Number(order), hookFile(order, iso), HOOK_BASE); },
     miss: function () {
       if (!FILES) return;
       var i = pick(FILES.enc, lastEnc);
@@ -206,6 +224,7 @@
       var i = pick(FILES.complete, -1);
       if (i >= 0) play('complete', null, FILES.complete[i]);
     },
+    hookFile: hookFile,
     setEnabled: setEnabled,
     isEnabled: function () { return enabled; },
     stop: stopAudio,
