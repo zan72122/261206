@@ -11,7 +11,13 @@
 | 2026-12-06 | 検証 `tools/verify.mjs`（Node）・`tools/e2e.cjs`（Playwright 実ドラッグ） | 済（どちらも全項目 OK） |
 | 2026-12-06 | ルート index.html からのリンク（3枚目のカード、サムネイル `thumb.svg`） | 済 |
 | 2026-12-06 | 最新の main（pref-puzzle かんたんモード・world-puzzle-exp/）を取り込み、統合後に全検証をやり直し | 済（衝突なし・全項目 OK） |
-| 2026-12-06 | main への反映（PR を作成してマージ）→ GitHub Pages で公開 | 作業中 |
+| 2026-12-06 | main への反映（[zan72122/261206#1](https://github.com/zan72122/261206/pull/1) をマージ、main 82c8d27）→ GitHub Pages で公開 | 済 |
+
+公開: https://zan72122.github.io/261206/world-puzzle/ （ルートは https://zan72122.github.io/261206/ ）。
+main 82c8d27 の「pages build and deployment」は build・deploy とも成功し、github-pages 環境へのデプロイ状態は success
+（公開 URL https://zan72122.github.io/261206/ ）。ビルドログの成果物一覧に `world-puzzle/index.html`・`js/`・`data/`・`thumb.svg`
+とルート `index.html` が入っていることを確認した。作業環境のネットワーク設定で github.io への接続が許可されていないため、
+公開ページそのものをブラウザで開いての確認はしていない（同じファイルをローカルの HTTP 配信で開く E2E はすべて OK）。
 
 BRIEF には「ルート index.html を変更しない」とあるが、依頼者からの明示の指示によりリンク（カード1枚）だけを追加した。
 既存の `pref-puzzle/`・`okinawa-puzzle/` には手を入れていない。
