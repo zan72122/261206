@@ -48,11 +48,53 @@
   #fx {
     pointer-events: none;
   }
-  /* 国名のひらがな表示 ON/OFF（BRIEF 仕様11）: 右上の「あ」1文字の小さな丸ボタン（大人向け）。固定UIはこの1つだけ。OFF は斜線 */
-  #kana-toggle {
+  /* 固定UIは右上の2つだけ（BRIEF2 (a)）: 右端に音声 ON/OFF、その左に「あ」。都道府県版と同じ並び。
+     どちらも 40px の丸で、間を 12px あけて重ならない・押し間違えにくいようにする */
+  /* 音声 ON/OFF（BRIEF2 仕様5）: スピーカーのアイコンだけの小さな丸ボタン（大人向け）。既定は ON、OFF はスピーカーに × */
+  #voice-toggle {
     position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 10px);
     right: calc(env(safe-area-inset-right, 0px) + 10px);
+    z-index: 10;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.55);
+    color: #8f8f8f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  #voice-toggle svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+  #voice-toggle .icon-off,
+  #voice-toggle[aria-pressed="false"] .icon-on {
+    display: none;
+  }
+  #voice-toggle[aria-pressed="false"] .icon-off {
+    display: block;
+  }
+  #voice-toggle:focus {
+    outline: none;
+  }
+  #voice-toggle:focus-visible {
+    outline: 2px solid #4aa80c;
+  }
+  /* 国名のひらがな表示 ON/OFF（BRIEF 仕様11）: 音声ボタンの左の「あ」1文字の小さな丸ボタン（大人向け）。OFF は斜線 */
+  #kana-toggle {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    right: calc(env(safe-area-inset-right, 0px) + 62px);
     z-index: 10;
     width: 40px;
     height: 40px;
@@ -152,11 +194,17 @@
   <div id="kana-band" hidden><span class="kana-text"></span></div>
   <canvas id="fx"></canvas>
 </div>
+<button id="voice-toggle" type="button" aria-label="音声" aria-pressed="true">
+  <svg class="icon-on" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.3 6.3a8 8 0 0 1 0 11.4"/></svg>
+  <svg class="icon-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>
+</button>
 <button id="kana-toggle" type="button" aria-label="ひらがな" aria-pressed="true">あ</button>
 <div id="safe-probe"></div>
 <script src="data/world_countries_simplified.js"></script>
+<script src="data/voice_files.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/kana.js"></script>
+<script src="js/voice.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>
