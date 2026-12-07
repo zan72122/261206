@@ -13,6 +13,7 @@
  *   押している間はボタンが外側から塗られていき、塗り終わると切り替わる（指を離すと開く表は、長押しのときは開かない）。
  *   モード中はボタンを桃色にして数字の代わりに「やさしい」と出す。表を開くと、上に「やさしいモードで最初から」があり、
  *   数字を選ぶとやさしいモードを終えてそのレベルで始める。ふだんは表の下に長押しの案内を小さく出す。
+ * - 回答済みを隠す（BRIEF9）: 表の各マスの下端に、そのレベルで隠す割合を細い帯の長さで出す（各フェーズの中で 0→100%）。
  * - 表の下に、音フック（BRIEF4）の CC-BY 素材のクレジットを小さく載せる（固定UIは増やさない）。
  *   文面は hooks_manifest.md から作った data/hook_credits.js（作者名 / タイトル / URL）。
  */
@@ -163,6 +164,7 @@
       c.type = 'button';
       c.setAttribute('data-level', String(n));
       PHASES.forEach(function (ph) { if (n >= ph.from && n <= ph.to) c.classList.add(ph.cls); });
+      c.style.setProperty('--hide', String(Lv.params(n).hide)); // 回答済みを隠す割合（下端の帯）
       if (n === cur) { c.classList.add('current'); c.setAttribute('aria-current', 'true'); }
       if (!info.easy && !info.done && info.pending === n) c.classList.add('pending');
       grid.appendChild(c);
@@ -179,6 +181,10 @@
       item.appendChild(document.createTextNode(ph.from + '–' + ph.to + ' ' + ph.label));
       legend.appendChild(item);
     });
+    var hideItem = el('span', 'level-legend-item');
+    hideItem.appendChild(el('i', 'swatch hide-bar'));
+    hideItem.appendChild(document.createTextNode('下の線 = 回答済みを隠す割合（各期で 0→100%）'));
+    legend.appendChild(hideItem);
     panel.appendChild(legend);
     if (!info.easy) panel.appendChild(el('div', 'level-easy-hint', 'Lv ボタンを長押しすると、やさしいモード（2歳向け: 正解の場所が光り、近くで離せばはまる）'));
     var credits = creditsBlock();

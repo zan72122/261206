@@ -30,7 +30,18 @@
  *（自動ズーム・トレイ8個・大きい県から・境界線あり・お助けアイコンは前半）に、強い吸着（通常の EASY.snap 倍の範囲で
  * はまる）と、ドラッグ中に正解の位置が近さに応じて光る介助（game.js）を足したもの。レベルの進み・保存には関わらない。
  *
- * 外した易化は以後ずっと外したまま（どの軸も、レベルが上がって易しくなることはない）。
+ * 回答済みを隠す（BRIEF9）も独立したフェーズではなく、お助けアイコンと同じ型で全フェーズに付く:
+ *   ズーム+隠す → 光+隠す → 選択肢+隠す → 境界線+隠す
+ * はまった県のうち hide（0〜1）の割合を、まだの県と同じ灰色で描く（内部ではまったまま。判定・進行には関わらない）。
+ * 率はフェーズごとにノコギリ型で上がり直す（HIDE_PHASES）: フェーズの最初のレベルで 0%、最後のレベルで 100%、
+ * その間はフェーズ内の位置から線形（整数の % に四捨五入）。ズーム期 25段は約4%刻み、光の期 15段は約7%刻み、
+ * 選択肢の期 35段は約3%刻み、境界線期 24段は約4%刻み。L99 は 100%（毎回47県すべてを見て探す）。
+ * 隠す県の数は round(はまった数 × 率)、どの県かは次のピースを持つたびに選び直す（pickHidden、game.js が呼ぶ）。
+ * フェーズが変わると率は 0% に戻るが、その分そのフェーズの主軸の介助が弱まっているので全体の難易度は上がっていく。
+ * やさしいモードでは常に 0%。
+ *
+ * 外した易化は以後ずっと外したまま（どの軸も、レベルが上がって易しくなることはない。ただし上の「隠す」率だけは
+ * 仕様どおりフェーズの境目で 0% に戻る）。
  * はまった県の境界線はどのレベルでも描く（はまった県とまだの県の境目は色の違いで元々見えているので、
  * 正解の手がかりにはならない。完成した地図はどのレベルでもいつもの見た目になる）。
  */
@@ -93,6 +104,7 @@
    *   batch  : トレイに一度に出す数
    *   bias   : 顔ぶれ。+1 = 大きい県から出やすい、0 = 偏りなし、-1 = 小さい県から出やすい
    *   border : { mode: 'always' | 'near' | 'held' | 'none', near: 正解のほかに線を描く近くの県の数 }
+   *   hide   : はまった県のうち灰色に戻して見せない割合 0〜1（BRIEF9、0.01 刻み）
    */
   function params(level) {
     var L = clampLevel(level);
@@ -109,7 +121,40 @@
       : { mode: 'none', near: 0 };
     p.phase = L <= 25 ? 'zoom' : L <= 40 ? 'glow' : L <= 50 ? 'group' : L <= 62 ? 'batch' : L <= 75 ? 'faces' : 'border';
     p.icons = iconBand(L);
+    p.hide = hideRate(L);
     return p;
+  }
+
+  /*
+   * 回答済みを隠す（BRIEF9）。各フェーズの中でレベルが進むにつれて 0% → 100%（ノコギリ型）。
+   * phase: どの介助のフェーズか（level.js の表の色分けと同じ4つ）
+   */
+  var HIDE_PHASES = [
+    { phase: 'zoom', from: 1, to: 25 },
+    { phase: 'glow', from: 26, to: 40 },
+    { phase: 'choice', from: 41, to: 75 },
+    { phase: 'border', from: 76, to: 99 }
+  ];
+  function hidePhase(level) {
+    var L = clampLevel(level);
+    for (var i = 0; i < HIDE_PHASES.length; i++) if (L <= HIDE_PHASES[i].to) return HIDE_PHASES[i];
+    return HIDE_PHASES[HIDE_PHASES.length - 1];
+  }
+  function hideRate(level) {
+    var L = clampLevel(level), ph = hidePhase(L);
+    return Math.round((100 * (L - ph.from)) / (ph.to - ph.from)) / 100;
+  }
+  // はまった数 n のうち隠す数（四捨五入）
+  function hideCount(n, rate) { return Math.max(0, Math.min(n, Math.round(n * (rate || 0) + 1e-9))); }
+  // はまった県 ids から、隠す県を無作為に選ぶ（毎回選び直す。ids は変えない）
+  function pickHidden(ids, rate, rnd) {
+    rnd = rnd || Math.random;
+    var a = ids.slice(), k = hideCount(a.length, rate);
+    for (var i = 0; i < k; i++) {
+      var j = i + Math.floor(rnd() * (a.length - i));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a.slice(0, k);
   }
 
   /*
@@ -150,6 +195,7 @@
     var p = params(EASY.base);
     p.easy = true;
     p.snap = EASY.snap;
+    p.hide = 0; // 回答済みは隠さない（BRIEF9: 最も易しい側に固定）
     return p;
   }
 
@@ -313,6 +359,11 @@
     ICON_PACE: ICON_PACE,
     clampLevel: clampLevel,
     params: params,
+    HIDE_PHASES: HIDE_PHASES,
+    hidePhase: hidePhase,
+    hideRate: hideRate,
+    hideCount: hideCount,
+    pickHidden: pickHidden,
     EASY: EASY,
     easyParams: easyParams,
     makeOrder: makeOrder,

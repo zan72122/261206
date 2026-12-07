@@ -325,6 +325,24 @@
     touch-action: manipulation;
     -webkit-appearance: none;
     appearance: none;
+    position: relative;
+    overflow: hidden;
+  }
+  /* 回答済みを隠す割合（BRIEF9）: マスの下端の細い帯の長さ（各フェーズの中で 0→100%） */
+  .level-cell::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: calc(var(--hide, 0) * 100%);
+    background: rgba(0, 0, 0, 0.28);
+    pointer-events: none;
+  }
+  .level-cell.current::after { background: rgba(255, 255, 255, 0.75); }
+  .swatch.hide-bar {
+    background: #f1f1f1;
+    box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
   }
   .level-cell.ph-zoom, .swatch.ph-zoom { background: #e8f3fb; }
   .level-cell.ph-glow, .swatch.ph-glow { background: #fbf6dc; }

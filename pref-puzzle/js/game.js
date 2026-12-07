@@ -33,6 +33,11 @@
  * - はまる感触（BRIEF7、全レベル共通）: 離すと正解位置へだんだん速く吸い込まれ、少し小さく沈みながら影が消える（SNAP_MS）。
  *   はまった瞬間に、カチッ（voice.js の placed がカチッ → 県名の順に鳴らす）・一瞬の光（FLASH_MS: 県全体が白く光り、
  *   ふちの光が外へ広がって消える）・沈んだピースが元の大きさへ戻る動き（SETTLE_MS）を同じフレームで始める。
+ * - 回答済みを隠す（BRIEF9、難易度の軸。全フェーズに付く）: 次のピースを持った（ドラッグが始まった）とき、はまった県全体から
+ *   round(はまった数 × 率) 県を選び直し、まだの県と同じ灰色（境界線の見せ方も、まだの県と同じ）で描く（hidden）。
+ *   内部ではまったまま（ピースはトレイに戻らず、判定・進行・完成には関わらない）。直前にはめた県は次を持つまで緑のまま。
+ *   率はレベルのフェーズごとに 0%→100%（difficulty.js の params().hide）。完成したら隠しを解いて全県を緑で見せる。
+ *   やさしいモードでは率 0%（途中で ON にしたらその場で全部見せる）。
  */
 (function () {
   'use strict';
@@ -136,6 +141,8 @@
   var glow = null;        // ヒントの光
   var selBorders = null;  // 持っている間だけ境界線を描く県（{ all: true } または { ids: {id: true} }）
   var mapForce = false;   // 境界線の描き方が変わったので地図を描き直す
+  var hidden = {};        // 回答済みを隠す（BRIEF9）: はまっているが、まだの県と同じ灰色で描く県 { id: true }
+  var hideCount = 0;      // 隠す県を選び直した回数（検証用）
   var landPath = null, halfPaths = {}, halfBoxes = {};
   var hint = null;        // お助けアイコン: いま提示しているピース { t0, end, id, pass, cfg, list: [出すアイコン], until, surround }
   var hintOld = null;     // 消えている途中の、前のピースの提示
@@ -354,6 +361,7 @@
     a.dragging = true;
     viewAnim = null;
     voice('hold', a.pref.id);
+    rehide(); // 回答済みを隠す（BRIEF9）: 持つたびに選び直す
     beginSelection(a.pref, now());
   }
 
@@ -450,6 +458,7 @@
   function complete(t) {
     game.done = true;
     game.batch = [];
+    setHidden({}); // 回答済みを隠す（BRIEF9）は解いて、お祝いでは全県を緑で見せる
     stopHints(t);
     zoomHome = null;
     animateView(computeFit(), 900, true, t + 150);
@@ -718,7 +727,30 @@
   }
 
   function showsBorder(p) {
-    return p.placed || !!(selBorders && selBorders.ids && selBorders.ids[p.id]);
+    return shownPlaced(p) || !!(selBorders && selBorders.ids && selBorders.ids[p.id]);
+  }
+
+  // 地図で「はまった県」として緑で見せるか（回答済みを隠す（BRIEF9）で灰色に戻した県は、まだの県と同じに描く）
+  function shownPlaced(p) { return p.placed && !hidden[p.id]; }
+
+  // 回答済みを隠す（BRIEF9）: 次のピースを持ったとき、はまった県全体から隠す県を選び直す（率は lv.P.hide）
+  function rehide() {
+    var ids = world.prefs.filter(function (p) { return p.placed; }).map(function (p) { return p.id; });
+    var next = {};
+    Lv.pickHidden(ids, game.done ? 0 : lv.P.hide).forEach(function (id) { next[id] = true; });
+    hideCount++;
+    setHidden(next);
+  }
+
+  // 隠す県を入れ替える（変わったときだけ地図を描き直す）
+  function setHidden(next) {
+    var a = Object.keys(hidden), b = Object.keys(next);
+    var same = a.length === b.length && b.every(function (id) { return hidden[id]; });
+    hidden = next;
+    if (same) return;
+    mapForce = true;
+    dirty.map = true;
+    schedule();
   }
 
   // 海岸線と県境の線（境界線を隠すレベルで初めて使うときに作る）
@@ -786,6 +818,7 @@
     }
     lv.P = paramsNow();
     if (easy) game.easyRound = true;
+    if (!lv.P.hide) hidden = {}; // やさしいモードは回答済みを隠さない（その場で全部見せる）
     if (!glow || glow.end) glow = null;
     selBorders = null;
     mapForce = true; // 境界線の見せ方が変わることがある
@@ -858,6 +891,7 @@
     lv.P = paramsNow();
     saveLevel(lv.round);
     world.prefs.forEach(function (p) { p.placed = false; });
+    hidden = {};
     game.order = Lv.makeOrder(easy ? Lv.EASY.base : lv.round); // やさしいモードの出題順はレベル1と同じ（大きい県から）
     game.batchSize = lv.P.batch;
     game.easyRound = easy;
@@ -1010,7 +1044,7 @@
     c.lineCap = 'round';
     if (borderMode() === 'all') {
       vis.forEach(function (p) {
-        c.fillStyle = p.placed ? COLORS.placed : COLORS.land;
+        c.fillStyle = shownPlaced(p) ? COLORS.placed : COLORS.land;
         c.fill(p.pathAll, 'evenodd');
       });
       c.lineWidth = borderPx(s) / s;
@@ -1034,7 +1068,7 @@
       c.strokeStyle = COLORS.border;
       c.stroke(bp.coast);
       c.fillStyle = COLORS.placed;
-      vis.forEach(function (p) { if (p.placed) c.fill(p.pathAll, 'evenodd'); });
+      vis.forEach(function (p) { if (shownPlaced(p)) c.fill(p.pathAll, 'evenodd'); });
       c.lineWidth = borderPx(s) / s;
       vis.forEach(function (p) { if (showsBorder(p)) c.stroke(p.pathAll); });
     }
@@ -1639,6 +1673,14 @@
           flashes: flashes.map(function (f) { var k = clamp((t - f.t0) / FLASH_MS, 0, 1); return { id: f.pref.id, t0: f.t0, k: k, alpha: flashAlpha(k) }; })
         };
       },
+      // 回答済みを隠す（BRIEF9）: 率・いま灰色で見せている県・はまった県・選び直した回数
+      hidden: function () {
+        var ids = Object.keys(hidden).map(Number).sort(function (a, b) { return a - b; });
+        var placed = world.prefs.filter(function (p) { return p.placed; }).map(function (p) { return p.id; });
+        return { rate: lv.P.hide, ids: ids, placed: placed, shown: placed.filter(function (id) { return !hidden[id]; }), picks: hideCount };
+      },
+      // 隠す県を選び直す（検証用。ドラッグの始まりと同じ処理）
+      rehide: function () { rehide(); return Object.keys(hidden).map(Number); },
       // やさしいモードの正解の光（最後に描いた状態。ドラッグ中でなければ null）
       easyGlow: function () { return easyGlow ? Object.assign({}, easyGlow) : null; },
       glow: function () { var t = now(); return glow ? { half: glow.half, id: glow.id, opacity: glow.opacity, duration: glow.duration, alpha: glowAlpha(t), ended: !!glow.end } : null; },
