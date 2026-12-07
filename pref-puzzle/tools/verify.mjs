@@ -26,6 +26,10 @@
 //   - やさしいモード（BRIEF8）: 介助がレベル1と同じ最強側（ズーム・トレイの数・並び・顔ぶれ・境界線・アイコン）で、
 //       どのレベル（1〜99）の設定にもやさしいモードの印が付いていない。吸着の範囲は全47県 × 全体表示〜最大拡大のどの倍率でも
 //       通常のちょうど EASY.snap 倍（2.5〜3倍）で、範囲のすぐ内側ではまり・すぐ外側ではまらない。固定UIはボタン3個のまま
+//   - 回答済みを隠す（BRIEF9）: 率はズーム・光・選択肢・境界線の4フェーズそれぞれで最初 0%・最後 100%、その間は
+//       フェーズ内の位置から線形（整数の %）で、フェーズの中では必ず上がる（ノコギリ型。フェーズの境目でだけ 0% に戻る）。
+//       フェーズの区切りが params().phase・level.js の表と一致。やさしいモードは 0%。隠す数は round(はまった数 × 率) で、
+//       選ぶ県ははまった県の中から重複なく、乱数で選び直される。L99 は全部隠す
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -231,6 +235,7 @@ const lvRows = [];
       tray: P.batch, grouped: P.grouped, bias: P.bias.toFixed(2), 'first8 avg rank': avg.toFixed(1),
       border: P.border.mode + (P.border.mode === 'near' ? ' ' + P.border.near : ''),
       icons: `${P.icons.band} 近づき${P.icons.approach} 囲み${P.icons.surroundFrom}巡目から`,
+      hide: Math.round(P.hide * 100) + '%',
     });
   }
   // 海岸線と県境の分け方（境界線を隠すときに使う）
@@ -395,6 +400,50 @@ let easyStat = '';
   if (!/LONG_MS\s*=\s*\d+/.test(lvJs) || !/Game\.setEasy\(/.test(lvJs)) errors.push('やさしい: level.js に Lv ボタンの長押しでの切り替えがない');
 }
 
+// 9. 回答済みを隠す（BRIEF9）
+let hideStat = '';
+{
+  const PH = Lv.HIDE_PHASES, pct = (L) => Math.round(Lv.params(L).hide * 100);
+  // 4フェーズが 1〜99 を隙間なく覆い、params().phase・level.js の表の区切りと一致する
+  const want = [['zoom', 1, 25], ['glow', 26, 40], ['choice', 41, 75], ['border', 76, 99]];
+  if (JSON.stringify(PH.map((x) => [x.phase, x.from, x.to])) !== JSON.stringify(want)) errors.push('隠す: フェーズの区切りが ズーム1–25・光26–40・選択肢41–75・境界線76–99 でない');
+  const phaseOf = { zoom: ['zoom'], glow: ['glow'], choice: ['group', 'batch', 'faces'], border: ['border'] };
+  const lvJs = readFileSync(new URL('../js/level.js', import.meta.url), 'utf8');
+  for (const ph of PH) {
+    for (let L = ph.from; L <= ph.to; L++) {
+      const P = Lv.params(L), h = P.hide, expect = Math.round((100 * (L - ph.from)) / (ph.to - ph.from)) / 100;
+      if (!phaseOf[ph.phase].includes(P.phase)) errors.push(`隠す: L${L} のフェーズ（${P.phase}）が ${ph.phase} と合わない`);
+      if (Lv.hidePhase(L) !== ph) errors.push(`隠す: hidePhase(${L}) が違う`);
+      if (Math.abs(h - expect) > 1e-12 || Math.abs(Math.round(h * 100) - h * 100) > 1e-9 || h < 0 || h > 1) errors.push(`隠す: L${L} の率 ${h} がフェーズ内の線形（${expect}）でない`);
+      if (L > ph.from && !(pct(L) > pct(L - 1))) errors.push(`隠す: L${L} で率が上がらない（${pct(L - 1)}% → ${pct(L)}%）`);
+    }
+    if (pct(ph.from) !== 0 || pct(ph.to) !== 100) errors.push(`隠す: ${ph.phase} の最初が 0%・最後が 100% でない`);
+    if (!lvJs.includes(`from: ${ph.from}, to: ${ph.to}`)) errors.push(`隠す: level.js の表の区切りに ${ph.from}–${ph.to} がない`);
+  }
+  for (let L = 2; L <= 99; L++) if (pct(L) < pct(L - 1) && !PH.some((ph) => ph.from === L)) errors.push(`隠す: L${L} はフェーズの境目でないのに率が下がる`);
+  if (Lv.easyParams().hide !== 0) errors.push('隠す: やさしいモードの率が 0% でない');
+  // 隠す数と選び方
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let n = 0; n <= 47; n++) {
+    const ids = Array.from({ length: n }, (_, i) => i + 1);
+    for (let L = 1; L <= 99; L++) {
+      const rate = Lv.params(L).hide, k = Math.round(n * rate + 1e-9);
+      if (Lv.hideCount(n, rate) !== k) errors.push(`隠す: ${n}県 × ${pct(L)}% の数が round（${k}）でない`);
+      const got = Lv.pickHidden(ids, rate, rnd);
+      if (got.length !== k || new Set(got).size !== k || !got.every((id) => ids.includes(id))) errors.push(`隠す: ${n}県 × ${pct(L)}% の選び方が違う（${got.join(',')}）`);
+    }
+  }
+  if (Lv.hideCount(1, 0.5) !== 1 || Lv.hideCount(3, 0.5) !== 2 || Lv.hideCount(46, 1) !== 46 || Lv.hideCount(10, 0) !== 0) errors.push('隠す: 四捨五入の例が違う');
+  // 乱数で選び直される（10県から5県を200回選ぶと、どの県もだいたい同じくらい選ばれる）
+  const ten = Array.from({ length: 10 }, (_, i) => i + 1), freq = new Array(11).fill(0), sets = new Set();
+  for (let i = 0; i < 2000; i++) { const g = Lv.pickHidden(ten, 0.5, rnd); g.forEach((id) => freq[id]++); sets.add(g.slice().sort((a, b) => a - b).join()); }
+  const fr = freq.slice(1);
+  if (Math.min(...fr) < 800 || Math.max(...fr) > 1200 || sets.size < 200) errors.push(`隠す: 選び方が偏っている（${fr.join(',')}、${sets.size} 通り）`);
+  const steps = PH.map((ph) => `${ph.phase} ${ph.from}–${ph.to}: ${(100 / (ph.to - ph.from)).toFixed(1)}%刻み`);
+  hideStat = `hide: ${steps.join(' / ')}（L99 ${pct(99)}%、やさしい ${Lv.easyParams().hide * 100}%）、10県から5県 ×2000回で各県 ${Math.min(...fr)}〜${Math.max(...fr)} 回・${sets.size}/252 通り`;
+}
+
 console.table(r.rows.map((x) => ({
   id: x.id, name: x.name, parts: x.parts, pieceParts: x.pieceParts, sizeKm: x.sizeKm,
   'tol km (min〜max)': `${x.tolKmMin}〜${x.tolKmMax}`, checks: x.checks, ok: x.ok,
@@ -406,6 +455,7 @@ console.table(hintRows);
 console.log(`hint icons: plans=${hintPlans} icons=${hintIcons} (47県 × 8表示 × 1〜3巡目)`);
 console.log(`kana: ${kanaRows.map((x) => x.id + x.kana).join(' ')}`);
 console.log(easyStat);
+console.log(hideStat);
 console.log(`hooks: files=${hookFiles.length} (${(hookBytes / 1024 / 1024).toFixed(1)}MB) manifest=${hookRows.length} CC0=${hookRows.filter((x) => x.license === 'CC0').length} CC-BY=${hookRows.filter((x) => x.license === 'CC-BY').map((x) => x.pref).join('・')}`);
 if (voice) console.log(`voice: hold=${Object.keys(voice.hold).length} placed=${Object.keys(voice.placed).length} enc=${voice.enc.length} complete=${voice.complete.length} snap=${voice.snap} files=${audioFiles.length} (${(audioBytes / 1024 / 1024).toFixed(1)}MB)`);
 
@@ -414,4 +464,4 @@ if (errors.length) {
   errors.forEach((e) => console.error(' - ' + e));
   process.exit(1);
 }
-console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・自動提示のペースと囲みの巡）・県名のひらがな（BRIEF6 の表）・やさしいモード（介助と吸着の範囲）を確認しました');
+console.log('OK: 全47県のデータ・吸着判定・音声ファイル・難易度（L1〜99）・音フック（47本とクレジット）・お助けアイコン（素材と置き方・自動提示のペースと囲みの巡）・県名のひらがな（BRIEF6 の表）・やさしいモード（介助と吸着の範囲）・回答済みを隠す（フェーズごとの率と選び方）を確認しました');
